@@ -1,0 +1,300 @@
+package com.ingram.beme.ui.components
+
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.ingram.beme.R
+import com.ingram.beme.domain.model.LookPost
+import com.ingram.beme.domain.model.ProductTag
+import com.ingram.beme.ui.theme.*
+
+@Composable
+fun InteractiveLookCard(
+    post: LookPost,
+    onTagClicked: (ProductTag) -> Unit,
+    onViewAllTags: () -> Unit,
+    onLikeClicked: () -> Unit,
+    onSaveToVanityClicked: () -> Unit,
+    onCommentsClicked: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    var showPins by remember { mutableStateOf(true) }
+    val context = LocalContext.current
+
+    val avatarRequest = remember(post.artistAvatarUrl) {
+        ImageRequest.Builder(context)
+            .data(post.artistAvatarUrl)
+            .crossfade(true)
+            .placeholder(R.drawable.app_logo)
+            .error(R.drawable.app_logo)
+            .fallback(R.drawable.app_logo)
+            .build()
+    }
+
+    val defaultDrawable = remember(post.id) {
+        if (post.id.contains("smoky")) R.drawable.look_smoky else R.drawable.look_sunset_glamour
+    }
+
+    val photoRequest = remember(defaultDrawable) {
+        ImageRequest.Builder(context)
+            .data(defaultDrawable)
+            .crossfade(true)
+            .build()
+    }
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = SurfaceLow),
+        border = androidx.compose.foundation.BorderStroke(1.dp, BorderSubtle)
+    ) {
+        Column {
+            // 1. Creator Header
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AsyncImage(
+                    model = avatarRequest,
+                    contentDescription = post.artistHandle,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .border(1.5.dp, ChampagneGold, CircleShape)
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = post.artistHandle,
+                            color = SilkIvory,
+                            fontSize = 15.sp,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                        )
+                        if (post.isVerifiedMUA) {
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(text = "✦", color = ChampagneGold, fontSize = 12.sp)
+                        }
+                    }
+                    post.location?.let {
+                        Text(text = it, color = TextMuted, fontSize = 12.sp)
+                    }
+                }
+                IconButton(onClick = { showPins = !showPins }) {
+                    Text(text = if (showPins) "🏷️" else "👁️", fontSize = 16.sp)
+                }
+            }
+
+            // 2. Interactive Photo Container with Floating Hotspot Pins
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(post.imageAspectRatio)
+                    .background(Color.Black)
+            ) {
+                val containerWidth = maxWidth
+                val containerHeight = maxHeight
+
+                // High-resolution photo rendering via Coil with remembered request
+                AsyncImage(
+                    model = photoRequest,
+                    contentDescription = post.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+
+                // Overlay Glowing Hotspot Pins
+                if (showPins) {
+                    post.tags.forEach { tag ->
+                        PulsingProductPin(
+                            tag = tag,
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .offset(
+                                    x = containerWidth * tag.xPercent,
+                                    y = containerHeight * tag.yPercent
+                                ),
+                            onClick = { onTagClicked(tag) }
+                        )
+                    }
+                }
+
+                // Floating Action Pill: View Products
+                Button(
+                    onClick = onViewAllTags,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(16.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = SurfaceLow),
+                    shape = RoundedCornerShape(9999.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, BorderSubtle)
+                ) {
+                    Text(
+                        text = "🛍️ View Products (${post.tags.size})",
+                        color = ChampagneGold,
+                        fontSize = 12.sp,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                    )
+                }
+            }
+
+            // 3. Action Bar & Caption
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Compose-style Like Button
+                Row(
+                    modifier = Modifier.clickable { onLikeClicked() },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = if (post.isLikedByMe) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                        contentDescription = "Like Post",
+                        tint = if (post.isLikedByMe) Color(0xFFE53935) else SilkIvory,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = post.likesCount.toString(),
+                        color = SilkIvory,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(20.dp))
+
+                // Compose-style Comments Button (expands comments sheet)
+                Row(
+                    modifier = Modifier.clickable { onCommentsClicked() },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.ChatBubbleOutline,
+                        contentDescription = "Expand Comments",
+                        tint = TextSecondary,
+                        modifier = Modifier.size(19.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = post.commentsCount.toString(),
+                        color = TextSecondary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                // Compose-style Bookmark / Vanity Button
+                Row(
+                    modifier = Modifier.clickable { onSaveToVanityClicked() },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = if (post.isSavedToVanity) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                        contentDescription = if (post.isSavedToVanity) "Saved to Vanity" else "Save to Vanity",
+                        tint = ChampagneGold,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = if (post.isSavedToVanity) "Saved" else "Save to Vanity",
+                        color = ChampagneGold,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            Text(
+                text = post.caption,
+                color = TextSecondary,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
+            )
+        }
+    }
+}
+
+@Composable
+fun PulsingProductPin(
+    tag: ProductTag,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "pulse")
+    val scale by infiniteTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.3f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "scale"
+    )
+
+    Row(
+        modifier = modifier
+            .clickable { onClick() },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // High-performance hardware layer scale without triggering layout remeasurement
+        Box(
+            modifier = Modifier
+                .size(14.dp)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .clip(CircleShape)
+                .background(Color.White)
+                .border(2.dp, ChampagneGold, CircleShape)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Surface(
+            shape = RoundedCornerShape(9999.dp),
+            color = SurfaceLow.copy(alpha = 0.9f),
+            border = androidx.compose.foundation.BorderStroke(1.dp, BorderSubtle)
+        ) {
+            Text(
+                text = "${tag.brand} • $${tag.retailPrice.toInt()}",
+                color = SilkIvory,
+                fontSize = 11.sp,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+            )
+        }
+    }
+}

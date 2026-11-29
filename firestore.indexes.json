@@ -1,0 +1,21 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "looks",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "isVerifiedMUA", "order": "ASCENDING" },
+        { "fieldPath": "timestampMs", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "looks",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "artistId", "order": "ASCENDING" },
+        { "fieldPath": "timestampMs", "order": "DESCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

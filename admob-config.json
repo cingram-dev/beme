@@ -1,0 +1,21 @@
+{
+  "adNetwork": "Google Mobile Ads (AdMob) + Direct Beauty Sponsorships",
+  "appId": {
+    "android": "ca-app-pub-3940256099942544~3347511713",
+    "ios": "ca-app-pub-3940256099942544~1458602516"
+  },
+  "placements": {
+    "feedInlineNative": {
+      "type": "NATIVE_ADVANCED",
+      "testUnitIdAndroid": "ca-app-pub-3940256099942544/2247696110",
+      "testUnitIdIos": "ca-app-pub-3940256099942544/3986624511",
+      "interleaveFrequency": 4,
+      "format": "Haute Editorial In-Feed Card (1:1.33 creative with sponsor logo and CTA)"
+    }
+  },
+  "policies": {
+    "admobContentRating": "G / MA",
+    "categoriesBlocked": ["Gambling", "Dating", "Alcohol", "Intrusive Software"],
+    "categoriesPrioritized": ["Cosmetics & Beauty", "Luxury Skincare", "Fashion & Apparel", "Haute Retail"]
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "425605698324",
+    "firebase_url": "https://beme-782f8.firebaseio.com",
+    "project_id": "beme-782f8",
+    "storage_bucket": "beme-782f8.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:425605698324:android:7d9f19051a07bde4d5e801",
+        "android_client_info": {
+          "package_name": "com.ingram.beme"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD7g0eHpTW3zmF8pOnEeik-p2Zdo56MAbI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

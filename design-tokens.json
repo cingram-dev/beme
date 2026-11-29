@@ -1,0 +1,37 @@
+{
+  "name": "Luminescent Haute Editorial",
+  "theme": "dark",
+  "colors": {
+    "primary": "#e6ca9e",
+    "primaryContainer": "#dec397",
+    "onPrimary": "#3e2e0e",
+    "secondary": "#d8a48f",
+    "secondaryContainer": "#633d2d",
+    "tertiary": "#f4ece1",
+    "background": "#151311",
+    "surface": "#151311",
+    "surfaceLow": "#1d1b19",
+    "surfaceMid": "#221f1d",
+    "surfaceHigh": "#2c2927",
+    "surfaceHighest": "#373432",
+    "onSurface": "#e8e1dd",
+    "onSurfaceVariant": "#d0c5b7",
+    "outline": "#998f83",
+    "outlineVariant": "#4d463c",
+    "accentGlow": "rgba(230, 202, 158, 0.35)",
+    "glassBorder": "rgba(230, 202, 158, 0.16)",
+    "glassBg": "rgba(26, 23, 21, 0.65)"
+  },
+  "typography": {
+    "headlineFont": "Playfair Display",
+    "bodyFont": "Plus Jakarta Sans",
+    "labelFont": "Plus Jakarta Sans"
+  },
+  "borderRadius": {
+    "sm": "8px",
+    "md": "16px",
+    "lg": "24px",
+    "xl": "32px",
+    "pill": "9999px"
+  }
+}

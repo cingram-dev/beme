@@ -1,0 +1,462 @@
+package com.ingram.beme
+
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.ingram.beme.data.UserSessionManager
+import com.ingram.beme.domain.model.ChatThread
+import com.ingram.beme.domain.model.FeedItem
+import com.ingram.beme.domain.model.LookPost
+import com.ingram.beme.domain.model.ProductTag
+import com.ingram.beme.domain.repository.FakeBeMeRepository
+import com.ingram.beme.ui.components.*
+import com.ingram.beme.ui.screens.AuthScreen
+import com.ingram.beme.ui.screens.TutorialScreen
+import com.ingram.beme.ui.theme.*
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+
+    private val repository = FakeBeMeRepository()
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
+        }
+
+        setContent {
+            val scope = rememberCoroutineScope()
+            val feedItems by repository.getUnifiedFeed().collectAsState(initial = emptyList())
+            val chatThreads by repository.getChatThreads().collectAsState(initial = emptyList())
+            val userPosts by repository.getUserPosts().collectAsState(initial = emptyList())
+
+            var activeSheetLook by remember { mutableStateOf<LookPost?>(null) }
+            var activeCommentsLook by remember { mutableStateOf<LookPost?>(null) }
+            var activeChatThread by remember { mutableStateOf<ChatThread?>(null) }
+            var selectedProductTag by remember { mutableStateOf<ProductTag?>(null) }
+            var isProfileOpen by remember { mutableStateOf(false) }
+
+            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+            val commentsSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+            val productSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+            val sessionManager = remember {
+                UserSessionManager(this@MainActivity).also { sm ->
+                    if (sm.userHandle.contains("camill", ignoreCase = true) ||
+                        sm.userName.contains("camill", ignoreCase = true) ||
+                        sm.userEmail.contains("camill", ignoreCase = true) ||
+                        sm.userHandle.contains("camille", ignoreCase = true) ||
+                        sm.userName.contains("camille", ignoreCase = true) ||
+                        sm.userEmail.contains("camille", ignoreCase = true)
+                    ) {
+                        sm.clearSession()
+                    }
+                }
+            }
+
+            // Authentication & Tutorial Gate State (Persistent across app restarts)
+            var isLoggedIn by remember { mutableStateOf(sessionManager.isLoggedIn) }
+            var currentUserName by remember { mutableStateOf(sessionManager.userName) }
+            var currentUserHandle by remember { mutableStateOf(sessionManager.userHandle) }
+            var currentUserEmail by remember { mutableStateOf(sessionManager.userEmail) }
+            var isMUAUser by remember { mutableStateOf(sessionManager.isMUA) }
+            var hasCompletedTutorial by remember { mutableStateOf(sessionManager.hasCompletedTutorial) }
+            var currentTab by remember { mutableStateOf(BeMeTab.FEED) }
+
+            // Dynamically synchronize repository with authenticated user
+            LaunchedEffect(isLoggedIn, currentUserName, currentUserHandle, isMUAUser) {
+                if (isLoggedIn && currentUserHandle.isNotBlank()) {
+                    repository.setCurrentUser(
+                        name = currentUserName,
+                        handle = currentUserHandle,
+                        isMUA = isMUAUser
+                    )
+                }
+            }
+
+            val profileInitials = remember(currentUserName, currentUserHandle) {
+                val words = currentUserName.trim().split("\\s+".toRegex()).filter { it.isNotBlank() }
+                if (words.size >= 2) "${words[0].first().uppercase()}${words[1].first().uppercase()}"
+                else currentUserHandle.removePrefix("@").take(2).uppercase().ifBlank { "BM" }
+            }
+
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = CaviarObsidian
+            ) {
+                AnimatedContent(
+                    targetState = Triple(isLoggedIn, hasCompletedTutorial, currentUserHandle),
+                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                    label = "AppScreenNavigation"
+                ) { (loggedIn, tutorialDone, handle) ->
+                    when {
+                        // 1. Mandatory Account Creation / Sign-In Gate with Official Google Button
+                        !loggedIn -> {
+                            AuthScreen(
+                                onAuthSuccess = { name, userHandle, email ->
+                                    sessionManager.saveSession(
+                                        name = name,
+                                        handle = userHandle,
+                                        email = email,
+                                        isMUA = false
+                                    )
+                                    currentUserName = name
+                                    currentUserHandle = userHandle
+                                    currentUserEmail = email
+                                    isMUAUser = false
+                                    isLoggedIn = true
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        "Welcome to BeMe, ${name.ifBlank { userHandle }}!",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            )
+                        }
+
+                        // 2. Interactive Onboarding Tutorial Walkthrough with Profile Type Selection
+                        !tutorialDone -> {
+                            TutorialScreen(
+                                initialIsMUA = isMUAUser,
+                                onCompleteTutorial = { chosenIsMUA ->
+                                    sessionManager.isMUA = chosenIsMUA
+                                    isMUAUser = chosenIsMUA
+                                    sessionManager.completeTutorial()
+                                    hasCompletedTutorial = true
+                                    repository.setCurrentUser(
+                                        name = currentUserName,
+                                        handle = currentUserHandle,
+                                        isMUA = chosenIsMUA
+                                    )
+                                }
+                            )
+                        }
+
+                        // 3. Main Protected Experience with Top Profile Circle & 4-Tab Bottom Bar
+                        else -> {
+                            if (activeChatThread != null) {
+                                MessageThreadView(
+                                    thread = activeChatThread!!,
+                                    onBack = { activeChatThread = null },
+                                    onSendMessage = { text, attType, mediaRes, dur ->
+                                        scope.launch {
+                                            repository.sendMessage(
+                                                threadId = activeChatThread!!.id,
+                                                text = text,
+                                                attachmentType = attType,
+                                                attachmentMediaRes = mediaRes,
+                                                videoDuration = dur
+                                            )
+                                            // Refresh local reference
+                                            activeChatThread = chatThreads.find { it.id == activeChatThread!!.id }
+                                        }
+                                    }
+                                )
+                            } else {
+                                Scaffold(
+                                    topBar = {
+                                        // Editorial Header with Safe Area Insets Padding
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(NeutralAlabaster)
+                                                .statusBarsPadding()
+                                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                if (isProfileOpen) {
+                                                    IconButton(
+                                                        onClick = { isProfileOpen = false },
+                                                        modifier = Modifier.size(36.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                                            contentDescription = "Back",
+                                                            tint = TextPrimary
+                                                        )
+                                                    }
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                }
+
+                                                Column {
+                                                    Text(
+                                                        text = "BeMe",
+                                                        color = ChampagneGold,
+                                                        fontSize = 24.sp,
+                                                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                                        letterSpacing = 1.sp
+                                                    )
+                                                    val subtitle = when {
+                                                        isProfileOpen -> if (isMUAUser) "ARTIST PORTFOLIO" else "MEMBER PROFILE"
+                                                        currentTab == BeMeTab.FEED -> "" // REMOVED "HAUTE BEAUTY FEED"
+                                                        currentTab == BeMeTab.EXPLORE -> "EXPLORE & DISCOVER"
+                                                        currentTab == BeMeTab.VANITY -> "MY VANITY SHELF"
+                                                        currentTab == BeMeTab.INBOX -> if (isMUAUser) "CLIENT CONSULTATIONS" else "BEAUTY CONCIERGE"
+                                                        else -> ""
+                                                    }
+                                                    if (subtitle.isNotBlank()) {
+                                                        Text(
+                                                            text = subtitle,
+                                                            color = TextSecondary,
+                                                            fontSize = 10.sp,
+                                                            letterSpacing = 2.sp
+                                                        )
+                                                    }
+                                                }
+                                            }
+
+                                            // Profile Circle Icon in Top Right (replacing verified badge)
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(40.dp)
+                                                    .clip(CircleShape)
+                                                    .background(if (isProfileOpen) ChampagneGold else SurfaceLow)
+                                                    .border(1.5.dp, ChampagneGold, CircleShape)
+                                                    .clickable { isProfileOpen = !isProfileOpen },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = profileInitials,
+                                                    color = if (isProfileOpen) Color.White else ChampagneGold,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                                                )
+                                            }
+                                        }
+                                    },
+                                    bottomBar = {
+                                        if (!isProfileOpen) {
+                                            BeMeBottomBar(
+                                                currentTab = currentTab,
+                                                onTabSelected = { tab ->
+                                                    currentTab = tab
+                                                }
+                                            )
+                                        }
+                                    },
+                                    containerColor = NeutralAlabaster
+                                ) { innerPadding ->
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(innerPadding)
+                                    ) {
+                                    if (isProfileOpen) {
+                                        ProfileTabContent(
+                                            name = currentUserName.ifBlank { currentUserHandle.removePrefix("@").ifBlank { "BeMe Member" } },
+                                            handle = currentUserHandle.ifBlank { "@BeMeMember" },
+                                            email = currentUserEmail,
+                                            isMUA = isMUAUser,
+                                            userPosts = userPosts,
+                                            followersCount = repository.getUserFollowersCount(),
+                                            likesCount = repository.getUserTotalLikes(),
+                                            onEditPost = { postId, newTitle, newCaption ->
+                                                scope.launch {
+                                                    repository.updateUserPost(postId, newTitle, newCaption)
+                                                    Toast.makeText(this@MainActivity, "Look updated successfully ✨", Toast.LENGTH_SHORT).show()
+                                                }
+                                            },
+                                            onDeletePost = { postId ->
+                                                scope.launch {
+                                                    repository.deleteUserPost(postId)
+                                                    Toast.makeText(this@MainActivity, "Look deleted", Toast.LENGTH_SHORT).show()
+                                                }
+                                            },
+                                            onSignOut = {
+                                                sessionManager.clearSession()
+                                                isLoggedIn = false
+                                                currentUserName = ""
+                                                currentUserHandle = ""
+                                                currentUserEmail = ""
+                                                isMUAUser = false
+                                                hasCompletedTutorial = false
+                                                isProfileOpen = false
+                                                repository.setCurrentUser("", "", false)
+                                                Toast.makeText(
+                                                    this@MainActivity,
+                                                    "Signed out of BeMe",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        )
+                                    } else {
+                                        when (currentTab) {
+                                            BeMeTab.FEED -> {
+                                                EditorialFeedList(
+                                                    feedItems = feedItems,
+                                                    onTagClicked = { tag ->
+                                                        selectedProductTag = tag
+                                                    },
+                                                    onViewAllTags = { look ->
+                                                        activeSheetLook = look
+                                                    },
+                                                    onLikeClicked = { look ->
+                                                        scope.launch {
+                                                            repository.toggleLikeLook(look.id)
+                                                        }
+                                                    },
+                                                    onSaveToVanityClicked = { look ->
+                                                        scope.launch {
+                                                            repository.toggleSaveToVanity(look.id)
+                                                            Toast.makeText(
+                                                                this@MainActivity,
+                                                                if (look.isSavedToVanity) "Removed from Vanity" else "Saved to Vanity Shelf",
+                                                                Toast.LENGTH_SHORT
+                                                            ).show()
+                                                        }
+                                                    },
+                                                    onCommentsClicked = { look ->
+                                                        activeCommentsLook = look
+                                                    },
+                                                    onAdClicked = { ad ->
+                                                        scope.launch {
+                                                            repository.trackAdClick(ad.id, ad.destinationUrl)
+                                                            Toast.makeText(
+                                                                this@MainActivity,
+                                                                "Navigating to ${ad.sponsorName}...",
+                                                                Toast.LENGTH_SHORT
+                                                            ).show()
+                                                        }
+                                                    },
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            }
+                                            BeMeTab.EXPLORE -> {
+                                                ExploreTabContent(
+                                                    onLookClicked = { activeSheetLook = it }
+                                                )
+                                            }
+                                            BeMeTab.VANITY -> {
+                                                VanityTabContent(
+                                                    looks = feedItems.filterIsInstance<FeedItem.Look>().map { it.post },
+                                                    onLookClicked = { activeSheetLook = it }
+                                                )
+                                            }
+                                            BeMeTab.INBOX -> {
+                                                InboxTabContent(
+                                                    threads = chatThreads,
+                                                    onSelectThread = { thread ->
+                                                        activeChatThread = thread
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    }
+                }
+
+                // Modal Bottom Sheet: Comments Section (Sorted by Likes)
+                activeCommentsLook?.let { look ->
+                    val comments by repository.getCommentsForLook(look.id).collectAsState(initial = emptyList())
+                    CommentsBottomSheet(
+                        look = look,
+                        comments = comments,
+                        onDismiss = { activeCommentsLook = null },
+                        onLikeComment = { commentId ->
+                            scope.launch {
+                                repository.toggleCommentLike(commentId)
+                            }
+                        },
+                        onAddComment = { text ->
+                            scope.launch {
+                                repository.addComment(
+                                    lookId = look.id,
+                                    content = text,
+                                    authorName = currentUserName.ifBlank { "BeMe Member" },
+                                    authorHandle = currentUserHandle.ifBlank { "@member" },
+                                    isMUA = isMUAUser
+                                )
+                                Toast.makeText(this@MainActivity, "Comment published ✨", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        sheetState = commentsSheetState
+                    )
+                }
+
+                // Modal Bottom Sheet: Product Breakdown Drawer
+                activeSheetLook?.let { look ->
+                    ModalBottomSheet(
+                        onDismissRequest = { activeSheetLook = null },
+                        sheetState = sheetState,
+                        containerColor = CaviarObsidian,
+                        modifier = Modifier.navigationBarsPadding()
+                    ) {
+                        ProductTagSheet(
+                            tags = look.tags,
+                            totalBundlePrice = look.totalBundlePrice,
+                            onShopCompleteLook = {
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    "Opening complete look bundle ($${look.totalBundlePrice.toInt()})...",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                                activeSheetLook = null
+                            },
+                            onBuyDirect = { tag ->
+                                selectedProductTag = tag
+                            },
+                            onAddToVanity = { tag ->
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    "${tag.productName} added to Vanity Shelf",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        )
+                    }
+                }
+
+                // Dedicated Product Detail Page for Tag Link Clicked on Photo
+                selectedProductTag?.let { tag ->
+                    ModalBottomSheet(
+                        onDismissRequest = { selectedProductTag = null },
+                        sheetState = productSheetState,
+                        containerColor = NeutralAlabaster,
+                        modifier = Modifier.navigationBarsPadding()
+                    ) {
+                        ProductDetailPage(
+                            tag = tag,
+                            onClose = { selectedProductTag = null },
+                            onAddToVanity = { savedTag ->
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    "${savedTag.brand} ${savedTag.productName} saved to Vanity Shelf",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
