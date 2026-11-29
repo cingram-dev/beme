@@ -8,13 +8,16 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -58,6 +61,7 @@ class MainActivity : ComponentActivity() {
             var activeChatThread by remember { mutableStateOf<ChatThread?>(null) }
             var selectedProductTag by remember { mutableStateOf<ProductTag?>(null) }
             var isProfileOpen by remember { mutableStateOf(false) }
+            var isCreatingPost by remember { mutableStateOf(false) }
 
             val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
             val commentsSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
@@ -157,7 +161,38 @@ class MainActivity : ComponentActivity() {
 
                         // 3. Main Protected Experience with Top Profile Circle & 4-Tab Bottom Bar
                         else -> {
-                            if (activeChatThread != null) {
+                            if (isCreatingPost) {
+                                CreatePostScreen(
+                                    onDismiss = { isCreatingPost = false },
+                                    onPublish = { newTitle, newCaption, newLocation, imageUri, aspectRatio, tags ->
+                                        scope.launch {
+                                            val newPost = LookPost(
+                                                id = "look_${System.currentTimeMillis()}",
+                                                artistId = "artist-me",
+                                                artistHandle = currentUserHandle.ifBlank { "@chr1st3nd0" },
+                                                artistName = currentUserName.ifBlank { "Christopher Ingram" },
+                                                artistAvatarUrl = "https://beme-782f8.web.app/assets/app-icon.png",
+                                                isVerifiedMUA = isMUAUser,
+                                                location = newLocation,
+                                                title = newTitle,
+                                                caption = newCaption,
+                                                imageUrl = imageUri,
+                                                imageAspectRatio = aspectRatio,
+                                                timestampMs = System.currentTimeMillis(),
+                                                likesCount = 1,
+                                                commentsCount = 0,
+                                                bookmarksCount = 0,
+                                                tags = tags
+                                            )
+                                            repository.publishLook(newPost)
+                                            isCreatingPost = false
+                                            isProfileOpen = false
+                                            currentTab = BeMeTab.FEED
+                                            Toast.makeText(this@MainActivity, "Editorial creation published to BeMe ✨", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                )
+                            } else if (activeChatThread != null) {
                                 MessageThreadView(
                                     thread = activeChatThread!!,
                                     onBack = { activeChatThread = null },
@@ -230,22 +265,53 @@ class MainActivity : ComponentActivity() {
                                                 }
                                             }
 
-                                            // Profile Circle Icon in Top Right (replacing verified badge)
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(40.dp)
-                                                    .clip(CircleShape)
-                                                    .background(if (isProfileOpen) ChampagneGold else SurfaceLow)
-                                                    .border(1.5.dp, ChampagneGold, CircleShape)
-                                                    .clickable { isProfileOpen = !isProfileOpen },
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Text(
-                                                    text = profileInitials,
-                                                    color = if (isProfileOpen) Color.White else ChampagneGold,
-                                                    fontSize = 13.sp,
-                                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
-                                                )
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                // + Post Look Button in Top Bar
+                                                Surface(
+                                                    shape = RoundedCornerShape(9999.dp),
+                                                    color = ChampagneGold.copy(alpha = 0.12f),
+                                                    border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.6f)),
+                                                    modifier = Modifier.clickable { isCreatingPost = true }
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Add,
+                                                            contentDescription = "Post Look",
+                                                            tint = ChampagneGold,
+                                                            modifier = Modifier.size(15.dp)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(4.dp))
+                                                        Text(
+                                                            text = "Post",
+                                                            color = ChampagneGold,
+                                                            fontSize = 12.sp,
+                                                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                                                        )
+                                                    }
+                                                }
+
+                                                Spacer(modifier = Modifier.width(10.dp))
+
+                                                // Profile Circle Icon in Top Right (replacing verified badge)
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(40.dp)
+                                                        .clip(CircleShape)
+                                                        .background(if (isProfileOpen) ChampagneGold else SurfaceLow)
+                                                        .border(1.5.dp, ChampagneGold, CircleShape)
+                                                        .clickable { isProfileOpen = !isProfileOpen },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = profileInitials,
+                                                        color = if (isProfileOpen) Color.White else ChampagneGold,
+                                                        fontSize = 13.sp,
+                                                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                                                    )
+                                                }
                                             }
                                         }
                                     },
@@ -281,12 +347,13 @@ class MainActivity : ComponentActivity() {
                                                     Toast.makeText(this@MainActivity, "Look updated successfully ✨", Toast.LENGTH_SHORT).show()
                                                 }
                                             },
-                                            onDeletePost = { postId ->
+                                                                                        onDeletePost = { postId ->
                                                 scope.launch {
                                                     repository.deleteUserPost(postId)
                                                     Toast.makeText(this@MainActivity, "Look deleted", Toast.LENGTH_SHORT).show()
                                                 }
                                             },
+                                            onOpenPostCreator = { isCreatingPost = true },
                                             onSignOut = {
                                                 sessionManager.clearSession()
                                                 isLoggedIn = false

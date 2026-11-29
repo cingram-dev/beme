@@ -59,10 +59,19 @@ fun InteractiveLookCard(
         if (post.id.contains("smoky")) R.drawable.look_smoky else R.drawable.look_sunset_glamour
     }
 
-    val photoRequest = remember(defaultDrawable) {
+    val photoRequest = remember(post.imageUrl, defaultDrawable) {
+        val modelData: Any = when {
+            post.imageUrl.startsWith("content://") || post.imageUrl.startsWith("file://") -> post.imageUrl
+            post.imageUrl.contains("smoky") -> R.drawable.look_smoky
+            post.imageUrl.contains("sunset") -> R.drawable.look_sunset_glamour
+            post.imageUrl.isNotBlank() && post.imageUrl.startsWith("http") -> post.imageUrl
+            else -> defaultDrawable
+        }
         ImageRequest.Builder(context)
-            .data(defaultDrawable)
+            .data(modelData)
             .crossfade(true)
+            .error(defaultDrawable)
+            .fallback(defaultDrawable)
             .build()
     }
 

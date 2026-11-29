@@ -366,12 +366,12 @@ fun ProfileTabContent(
     likesCount: Int,
     onEditPost: (postId: String, newTitle: String, newCaption: String) -> Unit,
     onDeletePost: (postId: String) -> Unit,
+    onOpenPostCreator: () -> Unit = {},
     onSignOut: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var editingPost by remember { mutableStateOf<LookPost?>(null) }
     var deletingPost by remember { mutableStateOf<LookPost?>(null) }
-    var showPerksDialog by remember { mutableStateOf(false) }
 
     val initials = remember(name, handle) {
         val nameWords = name.trim().split("\\s+".toRegex()).filter { it.isNotBlank() }
@@ -381,24 +381,6 @@ fun ProfileTabContent(
             nameWords[0].take(2).uppercase()
         } else {
             handle.removePrefix("@").take(2).uppercase().ifBlank { "BM" }
-        }
-    }
-
-    // Resolve Creator Tier based on followers & likes
-    val currentTier = remember(followersCount, likesCount) {
-        CreatorTier.resolve(followersCount, likesCount)
-    }
-    val nextTier = remember(currentTier) {
-        CreatorTier.nextTier(currentTier)
-    }
-
-    // Tier Progress calculation
-    val tierProgress = remember(followersCount, likesCount, currentTier, nextTier) {
-        if (nextTier == null) 1f
-        else {
-            val followerProgress = (followersCount - currentTier.minFollowers).toFloat() / (nextTier.minFollowers - currentTier.minFollowers).coerceAtLeast(1)
-            val likeProgress = (likesCount - currentTier.minLikes).toFloat() / (nextTier.minLikes - currentTier.minLikes).coerceAtLeast(1)
-            (followerProgress.coerceIn(0f, 1f) * 0.5f + likeProgress.coerceIn(0f, 1f) * 0.5f).coerceIn(0.05f, 1f)
         }
     }
 
@@ -480,126 +462,80 @@ fun ProfileTabContent(
             }
         }
 
-        // ─── TIER SYSTEM CARD ────────────────────────────────────────────────
+        // ─── PROFILE STATS ROW ────────────────────────────────────────────────
         item {
             Card(
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = SurfaceLow),
-                border = androidx.compose.foundation.BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.4f)),
+                border = androidx.compose.foundation.BorderStroke(1.dp, BorderSubtle),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = "CREATOR TIER STATUS",
-                                color = ChampagneGold,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.sp
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = currentTier.title,
-                                color = TextPrimary,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(9999.dp),
-                            color = ChampagneGold,
-                            contentColor = Color.White
-                        ) {
-                            Text(
-                                text = currentTier.badgeSymbol,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // Follower & Likes Count
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceAround
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = "%,d".format(followersCount),
-                                color = TextPrimary,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(text = "Followers", color = TextMuted, fontSize = 11.sp)
-                        }
-                        Box(modifier = Modifier.height(26.dp).width(1.dp).background(BorderSubtle))
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = "%,d".format(likesCount),
-                                color = TextPrimary,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(text = "Total Likes", color = TextMuted, fontSize = 11.sp)
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // Progress Bar to Next Tier
-                    if (nextTier != null) {
-                        val neededFollowers = (nextTier.minFollowers - followersCount).coerceAtLeast(0)
-                        val neededLikes = (nextTier.minLikes - likesCount).coerceAtLeast(0)
-
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 16.dp, horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.SpaceAround,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = "Next Tier: ${nextTier.title}",
-                            color = TextSecondary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        LinearProgressIndicator(
-                            progress = { tierProgress },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(9999.dp)),
-                            color = ChampagneGold,
-                            trackColor = SurfaceMid
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Need $neededFollowers more followers or ${"%,d".format(neededLikes)} likes to elevate",
-                            color = TextMuted,
-                            fontSize = 10.sp
-                        )
-                    } else {
-                        Text(
-                            text = "✦ Highest Honor: Apex Couture Legend Tier Achieved",
-                            color = ChampagneGold,
-                            fontSize = 11.sp,
+                            text = "%,d".format(followersCount),
+                            color = TextPrimary,
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.Bold
                         )
+                        Text(text = "Followers", color = TextMuted, fontSize = 11.sp)
                     }
+                    Box(modifier = Modifier.height(24.dp).width(1.dp).background(BorderSubtle))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "%,d".format(likesCount),
+                            color = TextPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(text = "Total Likes", color = TextMuted, fontSize = 11.sp)
+                    }
+                    Box(modifier = Modifier.height(24.dp).width(1.dp).background(BorderSubtle))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = userPosts.size.toString(),
+                            color = TextPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(text = "Editorial Looks", color = TextMuted, fontSize = 11.sp)
+                    }
+                }
+            }
+        }
 
-                    Spacer(modifier = Modifier.height(10.dp))
-
+        // ─── POST EDITORIAL LOOK BUTTON ─────────────────────────────────────
+        item {
+            Button(
+                onClick = onOpenPostCreator,
+                colors = ButtonDefaults.buttonColors(containerColor = ChampagneGold),
+                shape = RoundedCornerShape(9999.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "Post Look",
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "View Tier Perks & Milestones ▾",
-                        color = ChampagneGold,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier
-                            .align(Alignment.End)
-                            .clickable { showPerksDialog = true }
+                        text = "Post Editorial Look",
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }
@@ -773,72 +709,6 @@ fun ProfileTabContent(
             containerColor = SurfaceLow
         )
     }
-
-    // ─── TIER PERKS DIALOG ──────────────────────────────────────────────────
-    if (showPerksDialog) {
-        AlertDialog(
-            onDismissRequest = { showPerksDialog = false },
-            title = {
-                Text(
-                    text = "BeMe Creator Tiers & Perks",
-                    color = TextPrimary,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(CreatorTier.values().toList()) { tier ->
-                        val isCurrent = tier == currentTier
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (isCurrent) ChampagneGold.copy(alpha = 0.15f) else SurfaceMid,
-                            border = androidx.compose.foundation.BorderStroke(
-                                1.dp,
-                                if (isCurrent) ChampagneGold else BorderSubtle
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = "${tier.badgeSymbol} ${tier.title}",
-                                        color = if (isCurrent) ChampagneGold else TextPrimary,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    if (isCurrent) {
-                                        Text(text = "CURRENT", color = ChampagneGold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                                Text(
-                                    text = "${"%,d".format(tier.minFollowers)}+ Followers • ${"%,d".format(tier.minLikes)}+ Likes",
-                                    color = TextMuted,
-                                    fontSize = 11.sp
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                tier.perks.forEach { perk ->
-                                    Text(text = "• $perk", color = TextSecondary, fontSize = 11.sp)
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = { showPerksDialog = false },
-                    colors = ButtonDefaults.buttonColors(containerColor = ChampagneGold)
-                ) {
-                    Text("Close", color = Color.White)
-                }
-            },
-            containerColor = SurfaceLow
-        )
-    }
 }
 
 @Composable
@@ -848,6 +718,7 @@ private fun GalleryPostCard(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = SurfaceLow),
@@ -860,10 +731,22 @@ private fun GalleryPostCard(
                 .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Post Thumbnail
-            val resId = if (post.id.contains("smoky")) R.drawable.look_smoky else R.drawable.look_sunset_glamour
-            Image(
-                painter = painterResource(id = resId),
+            // Post Thumbnail with dynamic local / remote / fallback support
+            val defaultDrawable = if (post.id.contains("smoky")) R.drawable.look_smoky else R.drawable.look_sunset_glamour
+            val thumbModel: Any = when {
+                post.imageUrl.startsWith("content://") || post.imageUrl.startsWith("file://") -> post.imageUrl
+                post.imageUrl.contains("smoky") -> R.drawable.look_smoky
+                post.imageUrl.contains("sunset") -> R.drawable.look_sunset_glamour
+                post.imageUrl.isNotBlank() && post.imageUrl.startsWith("http") -> post.imageUrl
+                else -> defaultDrawable
+            }
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(thumbModel)
+                    .crossfade(true)
+                    .error(defaultDrawable)
+                    .fallback(defaultDrawable)
+                    .build(),
                 contentDescription = post.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
