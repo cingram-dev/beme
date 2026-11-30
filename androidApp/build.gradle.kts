@@ -17,8 +17,8 @@ android {
         applicationId = "com.ingram.beme"
         minSdk = 26
         targetSdk = 36
-        versionCode = 24
-        versionName = "2.14"
+        versionCode = 25
+        versionName = "2.15"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

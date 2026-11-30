@@ -46,6 +46,7 @@ fun CommentsBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = SurfaceLow,
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
         dragHandle = {
             Box(
                 modifier = Modifier
@@ -56,13 +57,15 @@ fun CommentsBottomSheet(
                     .background(BorderSubtle)
             )
         },
-        modifier = modifier
+        modifier = modifier.navigationBarsPadding()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 8.dp)
+                .imePadding()
+                .padding(horizontal = 20.dp)
+                .padding(top = 8.dp, bottom = 18.dp)
         ) {
             // Header
             Row(

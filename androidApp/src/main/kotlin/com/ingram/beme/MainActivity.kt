@@ -93,8 +93,8 @@ class MainActivity : ComponentActivity() {
             var isProfileOpen by remember { mutableStateOf(false) }
             var isCreatingPost by remember { mutableStateOf(false) }
 
-            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
-            val commentsSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            val commentsSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
             val productSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
             val sessionManager = remember {
