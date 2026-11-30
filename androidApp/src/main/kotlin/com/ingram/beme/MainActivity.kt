@@ -1,6 +1,7 @@
 package com.ingram.beme
 
 import android.os.Bundle
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -26,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ingram.beme.data.FirestoreFeedService
 import com.ingram.beme.data.UserSessionManager
 import com.ingram.beme.domain.model.ChatThread
 import com.ingram.beme.domain.model.FeedItem
@@ -41,6 +43,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
 
     private val repository = FakeBeMeRepository()
+    private val firestoreFeedService by lazy { FirestoreFeedService(this) }
 
     @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -52,9 +55,36 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val scope = rememberCoroutineScope()
-            val feedItems by repository.getUnifiedFeed().collectAsState(initial = emptyList())
+            val localFeedItems by repository.getUnifiedFeed().collectAsState(initial = emptyList())
+            val cloudLooks by firestoreFeedService.observeGlobalLooks().collectAsState(initial = emptyList())
             val chatThreads by repository.getChatThreads().collectAsState(initial = emptyList())
-            val userPosts by repository.getUserPosts().collectAsState(initial = emptyList())
+            val localUserPosts by repository.getUserPosts().collectAsState(initial = emptyList())
+
+            val feedItems = remember(cloudLooks, localFeedItems) {
+                if (cloudLooks.isEmpty()) {
+                    localFeedItems
+                } else {
+                    val cloudIds = cloudLooks.map { it.id }.toSet()
+                    val lookItems = cloudLooks.map { FeedItem.Look(it) }
+                    val filteredLocal = localFeedItems.filter { item ->
+                        when (item) {
+                            is FeedItem.Look -> !cloudIds.contains(item.post.id)
+                            else -> true
+                        }
+                    }
+                    val combined = mutableListOf<FeedItem>()
+                    lookItems.forEachIndexed { idx, item ->
+                        combined.add(item)
+                        if (idx == 0) {
+                            filteredLocal.firstOrNull { it is FeedItem.Ad }?.let { combined.add(it) }
+                        }
+                    }
+                    filteredLocal.forEach { item ->
+                        if (!combined.contains(item)) combined.add(item)
+                    }
+                    combined
+                }
+            }
 
             var activeSheetLook by remember { mutableStateOf<LookPost?>(null) }
             var activeCommentsLook by remember { mutableStateOf<LookPost?>(null) }
@@ -99,6 +129,15 @@ class MainActivity : ComponentActivity() {
                         isMUA = isMUAUser
                     )
                 }
+            }
+
+            val userPosts = remember(cloudLooks, localUserPosts, currentUserHandle) {
+                val myCloudPosts = cloudLooks.filter {
+                    it.artistHandle.equals(currentUserHandle, ignoreCase = true) ||
+                    (currentUserHandle.isNotBlank() && it.artistHandle.removePrefix("@").equals(currentUserHandle.removePrefix("@"), ignoreCase = true))
+                }
+                val cloudIds = myCloudPosts.map { it.id }.toSet()
+                myCloudPosts + localUserPosts.filter { !cloudIds.contains(it.id) }
             }
 
             val profileInitials = remember(currentUserName, currentUserHandle) {
@@ -168,9 +207,9 @@ class MainActivity : ComponentActivity() {
                                         scope.launch {
                                             val newPost = LookPost(
                                                 id = "look_${System.currentTimeMillis()}",
-                                                artistId = "artist-me",
-                                                artistHandle = currentUserHandle.ifBlank { "@chr1st3nd0" },
-                                                artistName = currentUserName.ifBlank { "Christopher Ingram" },
+                                                artistId = "artist-${currentUserHandle.removePrefix("@")}",
+                                                artistHandle = currentUserHandle.ifBlank { "@creator" },
+                                                artistName = currentUserName.ifBlank { "BeMe Creator" },
                                                 artistAvatarUrl = "https://beme-782f8.web.app/assets/app-icon.png",
                                                 isVerifiedMUA = isMUAUser,
                                                 location = newLocation,
@@ -184,11 +223,21 @@ class MainActivity : ComponentActivity() {
                                                 bookmarksCount = 0,
                                                 tags = tags
                                             )
+                                            // Immediate local optimistic update
                                             repository.publishLook(newPost)
                                             isCreatingPost = false
                                             isProfileOpen = false
                                             currentTab = BeMeTab.FEED
-                                            Toast.makeText(this@MainActivity, "Editorial creation published to BeMe ✨", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(this@MainActivity, "Publishing look to global feed...", Toast.LENGTH_SHORT).show()
+
+                                            // Sync to Firebase Storage & Firestore so all testers see it
+                                            try {
+                                                val cloudPost = firestoreFeedService.publishLookToCloud(newPost, imageUri)
+                                                repository.publishLook(cloudPost)
+                                                Toast.makeText(this@MainActivity, "Published to global BeMe feed ✨", Toast.LENGTH_SHORT).show()
+                                            } catch (t: Throwable) {
+                                                Log.e("MainActivity", "Failed to sync look to cloud", t)
+                                            }
                                         }
                                     }
                                 )

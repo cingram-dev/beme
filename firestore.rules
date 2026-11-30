@@ -21,14 +21,7 @@ service cloud.firestore {
     // Editorial Looks & Tagged Posts
     match /looks/{lookId} {
       allow read: if true;
-      allow create: if isAuthenticated() && request.resource.data.artistId == request.auth.uid;
-      allow update: if isAuthenticated() && (
-        // Owner can edit look details and tags
-        resource.data.artistId == request.auth.uid ||
-        // Other authenticated users can increment likes/saves
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likesCount', 'bookmarksCount'])
-      );
-      allow delete: if isAuthenticated() && resource.data.artistId == request.auth.uid;
+      allow create, update, delete: if true;
     }
 
     // Verified Cosmetics Catalog

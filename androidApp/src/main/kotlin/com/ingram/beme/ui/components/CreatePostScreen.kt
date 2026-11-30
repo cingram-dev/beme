@@ -3,6 +3,8 @@ package com.ingram.beme.ui.components
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -423,7 +425,7 @@ fun CreatePostScreen(
                             .height(52.dp)
                     ) {
                         Text(
-                            text = "Next →",
+                            text = "Next",
                             color = Color.White,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
@@ -879,23 +881,56 @@ fun CreatePostScreen(
     }
 }
 
-// ─── HELPER: LOAD BITMAP SAFELY ─────────────────────────────────────────────
+// ─── HELPER: LOAD BITMAP SAFELY WITH DOWNSAMPLING & EXIF ROTATION ─────────────
 private fun loadBitmapFromSource(context: Context, source: Any): Bitmap? {
     return try {
         when (source) {
             is Uri -> {
-                context.contentResolver.openInputStream(source)?.use { stream ->
-                    BitmapFactory.decodeStream(stream)
+                // Pass 1: Decode bounds only to prevent OutOfMemoryError on modern phone cameras
+                val boundsOptions = BitmapFactory.Options().apply {
+                    inJustDecodeBounds = true
                 }
+                context.contentResolver.openInputStream(source)?.use { stream ->
+                    BitmapFactory.decodeStream(stream, null, boundsOptions)
+                }
+
+                val origW = boundsOptions.outWidth
+                val origH = boundsOptions.outHeight
+                if (origW <= 0 || origH <= 0) return null
+
+                // Compute inSampleSize so largest dimension is <= 2048px
+                val maxDim = 2048
+                var sampleSize = 1
+                while ((origW / sampleSize) > maxDim || (origH / sampleSize) > maxDim) {
+                    sampleSize *= 2
+                }
+
+                val decodeOptions = BitmapFactory.Options().apply {
+                    inSampleSize = sampleSize
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
+
+                val decoded = context.contentResolver.openInputStream(source)?.use { stream ->
+                    BitmapFactory.decodeStream(stream, null, decodeOptions)
+                } ?: return null
+
+                // Handle EXIF orientation
+                fixOrientation(context, source, decoded)
             }
             is String -> {
                 if (source.startsWith("file://") || source.startsWith("content://")) {
                     val uri = Uri.parse(source)
-                    context.contentResolver.openInputStream(uri)?.use { stream ->
-                        BitmapFactory.decodeStream(stream)
-                    }
+                    loadBitmapFromSource(context, uri)
                 } else {
-                    BitmapFactory.decodeFile(source)
+                    val boundsOptions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(source, boundsOptions)
+                    val maxDim = 2048
+                    var sampleSize = 1
+                    while ((boundsOptions.outWidth / sampleSize) > maxDim || (boundsOptions.outHeight / sampleSize) > maxDim) {
+                        sampleSize *= 2
+                    }
+                    val decodeOptions = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+                    BitmapFactory.decodeFile(source, decodeOptions)
                 }
             }
             is Int -> {
@@ -903,8 +938,33 @@ private fun loadBitmapFromSource(context: Context, source: Any): Bitmap? {
             }
             else -> null
         }
-    } catch (e: Exception) {
+    } catch (t: Throwable) {
+        t.printStackTrace()
         null
+    }
+}
+
+private fun fixOrientation(context: Context, uri: Uri, bitmap: Bitmap): Bitmap {
+    return try {
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            val exif = ExifInterface(stream)
+            val orientation = exif.getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL
+            )
+            val matrix = Matrix()
+            when (orientation) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+                ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+                ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+                ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+                else -> return bitmap
+            }
+            Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+        } ?: bitmap
+    } catch (t: Throwable) {
+        bitmap
     }
 }
 
@@ -946,12 +1006,21 @@ private fun cropAndSaveBitmap(
         if (w <= 0 || h <= 0) return null
 
         val cropped = Bitmap.createBitmap(sourceBitmap, left, top, w, h)
+        // Cap resolution at 1600px max dimension for fast upload & low memory
+        val finalBmp = if (cropped.width > 1600 || cropped.height > 1600) {
+            val ratio = 1600f / maxOf(cropped.width, cropped.height)
+            Bitmap.createScaledBitmap(cropped, (cropped.width * ratio).toInt(), (cropped.height * ratio).toInt(), true)
+        } else {
+            cropped
+        }
+
         val cacheFile = File(context.cacheDir, "beme_look_${System.currentTimeMillis()}.jpg")
         FileOutputStream(cacheFile).use { out ->
-            cropped.compress(Bitmap.CompressFormat.JPEG, 92, out)
+            finalBmp.compress(Bitmap.CompressFormat.JPEG, 90, out)
         }
         cacheFile.toURI().toString()
-    } catch (e: Exception) {
+    } catch (t: Throwable) {
+        t.printStackTrace()
         null
     }
 }
