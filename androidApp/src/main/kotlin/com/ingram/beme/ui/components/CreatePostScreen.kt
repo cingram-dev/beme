@@ -218,25 +218,26 @@ fun CreatePostScreen(
                             ) {
                                 Surface(
                                     shape = CircleShape,
-                                    color = ChampagneGold.copy(alpha = 0.15f),
-                                    border = BorderStroke(1.5.dp, ChampagneGold),
-                                    modifier = Modifier.size(68.dp)
+                                    color = ChampagneGold.copy(alpha = 0.25f),
+                                    border = BorderStroke(2.dp, ChampagneGold),
+                                    modifier = Modifier.size(72.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = Icons.Default.AddPhotoAlternate,
                                             contentDescription = null,
                                             tint = ChampagneGold,
-                                            modifier = Modifier.size(30.dp)
+                                            modifier = Modifier.size(32.dp)
                                         )
                                     }
                                 }
                                 Spacer(modifier = Modifier.height(14.dp))
                                 Text(
                                     text = "Select Photo",
-                                    color = SilkIvory,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold
+                                    color = Color.White,
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.5.sp
                                 )
                             }
                         }
