@@ -13,7 +13,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.material.icons.filled.Sell
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -160,6 +162,9 @@ fun CreatePostScreen(
         )
     }
     val selectedTags = remember { mutableStateListOf<ProductTag>(availableFormulations[0], availableFormulations[1]) }
+    var isAddingCustomTag by remember { mutableStateOf(false) }
+    var pendingPinX by remember { mutableFloatStateOf(0.5f) }
+    var pendingPinY by remember { mutableFloatStateOf(0.5f) }
 
     // Decode Bitmap when activeImageSource changes
     LaunchedEffect(activeImageSource) {
@@ -519,50 +524,94 @@ fun CreatePostScreen(
                 } else {
                     // ─── STAGE 2: DETAILS & FORMULATIONS ────────────────────
 
-                    // Cropped Preview Banner with Re-Crop Action
-                    Card(
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = SurfaceLow),
-                        border = BorderStroke(1.dp, BorderSubtle),
-                        modifier = Modifier.fillMaxWidth()
+                    // Interactive Cropped Preview Canvas with Live Pin Placement
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(260.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color.Black)
+                            .border(1.5.dp, ChampagneGold, RoundedCornerShape(16.dp))
+                            .pointerInput(Unit) {
+                                detectTapGestures { offset ->
+                                    pendingPinX = (offset.x / size.width.toFloat()).coerceIn(0.05f, 0.95f)
+                                    pendingPinY = (offset.y / size.height.toFloat()).coerceIn(0.05f, 0.95f)
+                                    isAddingCustomTag = true
+                                }
+                            }
                     ) {
+                        val boxW = maxWidth
+                        val boxH = maxHeight
+                        val thumbModel: Any = croppedImageResultUri ?: activeImageSource ?: R.drawable.look_sunset_glamour
+                        AsyncImage(
+                            model = ImageRequest.Builder(context).data(thumbModel).crossfade(true).build(),
+                            contentDescription = "Cropped Preview",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+
+                        // Render pulsing pins for all selected tags
+                        selectedTags.forEach { tag ->
+                            PulsingProductPin(
+                                tag = tag,
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .offset(
+                                        x = boxW * tag.xPercent,
+                                        y = boxH * tag.yPercent
+                                    ),
+                                onClick = {}
+                            )
+                        }
+
+                        // Top Row: Info pill & Reframe Button
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(12.dp),
+                                .padding(10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            val thumbModel: Any = croppedImageResultUri ?: activeImageSource ?: R.drawable.look_sunset_glamour
-                            AsyncImage(
-                                model = ImageRequest.Builder(context).data(thumbModel).crossfade(true).build(),
-                                contentDescription = "Cropped Preview",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(76.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .border(1.dp, ChampagneGold, RoundedCornerShape(12.dp))
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Editorial Framing Applied",
-                                    color = ChampagneGold,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
+                            Surface(
+                                shape = RoundedCornerShape(9999.dp),
+                                color = Color.Black.copy(alpha = 0.65f),
+                                border = BorderStroke(1.dp, BorderSubtle)
+                            ) {
                                 Text(
                                     text = "${selectedAspectRatio.label} • %.1fx Zoom".format(zoomScale),
-                                    color = TextMuted,
-                                    fontSize = 11.sp
+                                    color = ChampagneGold,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                 )
                             }
+
                             OutlinedButton(
                                 onClick = { isCroppedConfirmed = false },
                                 shape = RoundedCornerShape(9999.dp),
-                                border = BorderStroke(1.dp, ChampagneGold)
+                                colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.Black.copy(alpha = 0.65f)),
+                                border = BorderStroke(1.dp, ChampagneGold),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                             ) {
-                                Text("Reframe", color = ChampagneGold, fontSize = 11.sp)
+                                Text("Reframe", color = ChampagneGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
+                        }
+
+                        // Bottom tap hint pill
+                        Surface(
+                            shape = RoundedCornerShape(9999.dp),
+                            color = Color.Black.copy(alpha = 0.75f),
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 10.dp)
+                        ) {
+                            Text(
+                                text = "Tap photo to drop pin & tag formulation",
+                                color = SilkIvory,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                            )
                         }
                     }
 
@@ -638,17 +687,59 @@ fun CreatePostScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "TAG BEAUTY PRODUCTS (${selectedTags.size} selected)",
+                            text = "TAG BEAUTY PRODUCTS (${selectedTags.size} pinned)",
                             color = ChampagneGold,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.sp
                         )
+                        TextButton(
+                            onClick = {
+                                pendingPinX = 0.5f
+                                pendingPinY = 0.5f
+                                isAddingCustomTag = true
+                            }
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, tint = ChampagneGold, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("+ Create Custom Tag", color = ChampagneGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // Display Custom tags added during this session
+                        val customTags = selectedTags.filter { sel -> availableFormulations.none { it.id == sel.id } }
+                        customTags.forEach { cTag ->
+                            Card(
+                                shape = RoundedCornerShape(12.dp),
+                                colors = CardDefaults.cardColors(containerColor = SurfaceLow),
+                                border = BorderStroke(1.dp, ChampagneGold),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.Sell, contentDescription = null, tint = ChampagneGold, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(text = "${cTag.brand} • ${cTag.productName}", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        val zoneName = cTag.zone.name.replace('_', ' ')
+                                        Text(text = "${cTag.shadeName} • $${cTag.retailPrice.toInt()} ($zoneName)", color = TextMuted, fontSize = 11.sp)
+                                    }
+                                    IconButton(
+                                        onClick = { selectedTags.remove(cTag) },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(Icons.Default.Close, contentDescription = "Remove Tag", tint = Color(0xFFE53935), modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            }
+                        }
+
+                        // Display Preset Formulations
                         availableFormulations.forEach { prod ->
                             val isTagSelected = selectedTags.any { it.id == prod.id }
                             Surface(
@@ -727,6 +818,19 @@ fun CreatePostScreen(
                 }
             }
         }
+    }
+
+    if (isAddingCustomTag) {
+        CreateProductTagDialog(
+            initialXPercent = pendingPinX,
+            initialYPercent = pendingPinY,
+            onDismiss = { isAddingCustomTag = false },
+            onTagCreated = { newTag ->
+                selectedTags.add(newTag)
+                isAddingCustomTag = false
+                Toast.makeText(context, "Added tag: ${newTag.productName}", Toast.LENGTH_SHORT).show()
+            }
+        )
     }
 }
 

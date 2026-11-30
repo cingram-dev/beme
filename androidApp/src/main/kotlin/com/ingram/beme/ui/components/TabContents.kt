@@ -18,6 +18,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Sell
+import com.ingram.beme.domain.model.ProductTag
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material3.*
@@ -366,12 +368,14 @@ fun ProfileTabContent(
     likesCount: Int,
     onEditPost: (postId: String, newTitle: String, newCaption: String) -> Unit,
     onDeletePost: (postId: String) -> Unit,
+    onSaveTags: (postId: String, tags: List<ProductTag>) -> Unit = { _, _ -> },
     onOpenPostCreator: () -> Unit = {},
     onSignOut: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var editingPost by remember { mutableStateOf<LookPost?>(null) }
     var deletingPost by remember { mutableStateOf<LookPost?>(null) }
+    var managingTagsPost by remember { mutableStateOf<LookPost?>(null) }
 
     val initials = remember(name, handle) {
         val nameWords = name.trim().split("\\s+".toRegex()).filter { it.isNotBlank() }
@@ -592,7 +596,8 @@ fun ProfileTabContent(
                 GalleryPostCard(
                     post = post,
                     onEdit = { editingPost = post },
-                    onDelete = { deletingPost = post }
+                    onDelete = { deletingPost = post },
+                    onManageTags = { managingTagsPost = post }
                 )
             }
         }
@@ -709,6 +714,18 @@ fun ProfileTabContent(
             containerColor = SurfaceLow
         )
     }
+
+    // ─── RETROACTIVE MANAGE PRODUCT TAGS DIALOG ─────────────────────────────
+    managingTagsPost?.let { post ->
+        ManageLookTagsDialog(
+            post = post,
+            onDismiss = { managingTagsPost = null },
+            onSaveTags = { newTags ->
+                onSaveTags(post.id, newTags)
+                managingTagsPost = null
+            }
+        )
+    }
 }
 
 @Composable
@@ -716,6 +733,7 @@ private fun GalleryPostCard(
     post: LookPost,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    onManageTags: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -798,11 +816,22 @@ private fun GalleryPostCard(
 
             Spacer(modifier = Modifier.width(8.dp))
 
-            // Action Buttons: Edit and Delete
+            // Action Buttons: Manage Tags, Edit, and Delete
             Column(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                IconButton(
+                    onClick = onManageTags,
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Sell,
+                        contentDescription = "Manage Product Tags",
+                        tint = ChampagneGold,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
                 IconButton(
                     onClick = onEdit,
                     modifier = Modifier.size(32.dp)
@@ -810,7 +839,7 @@ private fun GalleryPostCard(
                     Icon(
                         imageVector = Icons.Default.Edit,
                         contentDescription = "Edit Look",
-                        tint = ChampagneGold,
+                        tint = TextSecondary,
                         modifier = Modifier.size(16.dp)
                     )
                 }

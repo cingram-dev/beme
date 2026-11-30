@@ -18,10 +18,11 @@ interface BeMeRepository {
     suspend fun addComment(lookId: String, content: String, authorName: String, authorHandle: String, isMUA: Boolean)
     suspend fun toggleCommentLike(commentId: String)
 
-    // Personal user posts for gallery & editing/deleting
+    // Personal user posts for gallery & editing/deleting & tagging
     fun getUserPosts(): Flow<List<LookPost>>
     suspend fun updateUserPost(postId: String, newTitle: String, newCaption: String)
     suspend fun deleteUserPost(postId: String)
+    suspend fun updateLookTags(lookId: String, tags: List<ProductTag>)
 
     // Direct Messaging with photos & videos
     fun getChatThreads(): Flow<List<ChatThread>>

@@ -478,6 +478,15 @@ class FakeBeMeRepository : BeMeRepository {
         feedState.value = feedState.value.filter { it.id != postId }
     }
 
+    override suspend fun updateLookTags(lookId: String, tags: List<ProductTag>) {
+        userPostsState.value = userPostsState.value.map { post ->
+            if (post.id == lookId) post.copy(tags = tags) else post
+        }
+        feedState.value = feedState.value.map { post ->
+            if (post.id == lookId) post.copy(tags = tags) else post
+        }
+    }
+
     // ─── CHAT & DIRECT MESSAGING ──────────────────────────────────────────────
     override fun getChatThreads(): Flow<List<ChatThread>> = chatThreadsState.asStateFlow()
 

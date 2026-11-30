@@ -353,6 +353,12 @@ class MainActivity : ComponentActivity() {
                                                     Toast.makeText(this@MainActivity, "Look deleted", Toast.LENGTH_SHORT).show()
                                                 }
                                             },
+                                            onSaveTags = { postId, newTags ->
+                                                scope.launch {
+                                                    repository.updateLookTags(postId, newTags)
+                                                    Toast.makeText(this@MainActivity, "Formulations updated ✨", Toast.LENGTH_SHORT).show()
+                                                }
+                                            },
                                             onOpenPostCreator = { isCreatingPost = true },
                                             onSignOut = {
                                                 sessionManager.clearSession()
