@@ -65,11 +65,7 @@ enum class AspectRatioMode(val label: String, val ratio: Float) {
     STORY_9_16("9:16 Runway", 0.5625f)
 }
 
-data class EditorialPresetPhoto(
-    val id: String,
-    val name: String,
-    val drawableRes: Int
-)
+
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -83,18 +79,8 @@ fun CreatePostScreen(
     var caption by remember { mutableStateOf("") }
     var location by remember { mutableStateOf("Paris Haute Couture Week") }
 
-    // Presets for quick luxury beauty framing
-    val editorialPresets = remember {
-        listOf(
-            EditorialPresetPhoto("preset_sunset", "Sunset Glamour", R.drawable.look_sunset_glamour),
-            EditorialPresetPhoto("preset_smoky", "Midnight Smoky", R.drawable.look_smoky),
-            EditorialPresetPhoto("preset_charlotte", "Red Carpet Glow", R.drawable.ad_charlotte),
-            EditorialPresetPhoto("preset_sephora", "Studio Radiance", R.drawable.ad_sephora)
-        )
-    }
-
-    // Active image source: can be Uri from picker or drawable Int
-    var activeImageSource by remember { mutableStateOf<Any?>(editorialPresets[0].drawableRes) }
+    // Active image source from device gallery (no placeholder images of other people)
+    var activeImageSource by remember { mutableStateOf<Any?>(null) }
     var loadedBitmap by remember { mutableStateOf<Bitmap?>(null) }
 
     // Zoom & Crop State
@@ -105,64 +91,8 @@ fun CreatePostScreen(
     var isCroppedConfirmed by remember { mutableStateOf(false) }
     var croppedImageResultUri by remember { mutableStateOf<String?>(null) }
 
-    // Formulation Tagging State
-    val availableFormulations = remember {
-        listOf(
-            ProductTag(
-                id = "tag-rare-joy",
-                zone = FacialZone.CHEEKBONES,
-                xPercent = 0.65f,
-                yPercent = 0.48f,
-                brand = "Rare Beauty",
-                productName = "Soft Pinch Liquid Blush",
-                shadeName = "Joy (Dewy Peach)",
-                shadeHex = "#F88379",
-                retailPrice = 23.00,
-                affiliateUrl = "https://sephora.com/product/rare-beauty-soft-pinch-liquid-blush",
-                techniqueNote = "Dabbed on high cheekbones for warmth"
-            ),
-            ProductTag(
-                id = "tag-natasha-bronze",
-                zone = FacialZone.EYES,
-                xPercent = 0.32f,
-                yPercent = 0.38f,
-                brand = "Natasha Denona",
-                productName = "Bronze Eyeshadow Palette",
-                shadeName = "Suntan & Silk Foil",
-                shadeHex = "#C68E64",
-                retailPrice = 69.00,
-                affiliateUrl = "https://sephora.com/product/natasha-denona-bronze-palette",
-                techniqueNote = "Parisian bronze cut crease"
-            ),
-            ProductTag(
-                id = "tag-fenty-glow",
-                zone = FacialZone.LIPS,
-                xPercent = 0.50f,
-                yPercent = 0.70f,
-                brand = "Fenty Beauty",
-                productName = "Gloss Bomb Universal Luminizer",
-                shadeName = "Fenty Glow",
-                shadeHex = "#B3675A",
-                retailPrice = 21.00,
-                affiliateUrl = "https://fentybeauty.com/products/gloss-bomb",
-                techniqueNote = "High-shine wet reflection on center lip"
-            ),
-            ProductTag(
-                id = "tag-tilbury-flawless",
-                zone = FacialZone.BASE_SKIN,
-                xPercent = 0.50f,
-                yPercent = 0.40f,
-                brand = "Charlotte Tilbury",
-                productName = "Hollywood Flawless Filter",
-                shadeName = "4.5 Medium",
-                shadeHex = "#E0AC69",
-                retailPrice = 49.00,
-                affiliateUrl = "https://charlottetilbury.com",
-                techniqueNote = "Subtle dewy red-carpet finish"
-            )
-        )
-    }
-    val selectedTags = remember { mutableStateListOf<ProductTag>(availableFormulations[0], availableFormulations[1]) }
+    // Formulation Tagging State - starts completely empty with no pre-tagged products
+    val selectedTags = remember { mutableStateListOf<ProductTag>() }
     var isAddingCustomTag by remember { mutableStateOf(false) }
     var pendingPinX by remember { mutableFloatStateOf(0.5f) }
     var pendingPinY by remember { mutableFloatStateOf(0.5f) }
@@ -226,6 +156,10 @@ fun CreatePostScreen(
                 Button(
                     onClick = {
                         if (!isCroppedConfirmed) {
+                            if (loadedBitmap == null) {
+                                Toast.makeText(context, "Please choose a photo from your gallery first", Toast.LENGTH_SHORT).show()
+                                return@Button
+                            }
                             // Perform Crop
                             val bmp = loadedBitmap
                             if (bmp != null) {
@@ -254,7 +188,7 @@ fun CreatePostScreen(
                                 "Curated haute editorial look created for BeMe ✨ Recreated with luxury formulations."
                             }
                             val finalUri = croppedImageResultUri
-                                ?: (if (activeImageSource is Uri) activeImageSource.toString() else "look_sunset_glamour")
+                                ?: activeImageSource?.toString() ?: ""
 
                             onPublish(
                                 resolvedTitle,
@@ -307,7 +241,7 @@ fun CreatePostScreen(
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        // Image under transform
+                        // Image under transform or clean luxury upload placeholder
                         if (loadedBitmap != null) {
                             Image(
                                 bitmap = loadedBitmap!!.asImageBitmap(),
@@ -323,8 +257,47 @@ fun CreatePostScreen(
                                     }
                             )
                         } else {
-                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator(color = ChampagneGold)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clickable {
+                                        photoPickerLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    }
+                                    .padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = ChampagneGold.copy(alpha = 0.15f),
+                                    border = BorderStroke(1.5.dp, ChampagneGold),
+                                    modifier = Modifier.size(68.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.AddPhotoAlternate,
+                                            contentDescription = null,
+                                            tint = ChampagneGold,
+                                            modifier = Modifier.size(30.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(14.dp))
+                                Text(
+                                    text = "Choose Photo to Post",
+                                    color = SilkIvory,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "Tap here to select an editorial look from your device gallery",
+                                    color = TextMuted,
+                                    fontSize = 12.sp,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
                             }
                         }
 
@@ -441,85 +414,34 @@ fun CreatePostScreen(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    // Image Source Choosers
-                    Text(
-                        text = "SELECT BEAUTY PHOTOGRAPHY",
-                        color = ChampagneGold,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp,
-                        modifier = Modifier.align(Alignment.Start)
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    // Device Gallery Selector Action Button
+                    Button(
+                        onClick = {
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = SurfaceLow),
+                        border = BorderStroke(1.5.dp, ChampagneGold),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
                     ) {
-                        // Device Gallery Picker
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = SurfaceLow,
-                            border = BorderStroke(1.dp, ChampagneGold),
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable {
-                                    photoPickerLauncher.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                    )
-                                }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, tint = ChampagneGold, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Choose Photo", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Quick Luxury Editorial Presets
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        items(editorialPresets) { preset ->
-                            val isSelected = activeImageSource == preset.drawableRes
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (isSelected) ChampagneGold.copy(alpha = 0.15f) else SurfaceLow,
-                                border = BorderStroke(1.dp, if (isSelected) ChampagneGold else BorderSubtle),
-                                modifier = Modifier
-                                    .width(130.dp)
-                                    .clickable { activeImageSource = preset.drawableRes }
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(8.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Image(
-                                        painter = painterResource(id = preset.drawableRes),
-                                        contentDescription = preset.name,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .size(64.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                    )
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Text(
-                                        text = preset.name,
-                                        color = TextPrimary,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.AddPhotoAlternate,
+                                contentDescription = null,
+                                tint = ChampagneGold,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = if (loadedBitmap != null) "Choose a Different Photo" else "Select Photo from Device Gallery",
+                                color = TextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
                 } else {
@@ -720,70 +642,93 @@ fun CreatePostScreen(
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        // Display Custom tags added during this session
-                        val customTags = selectedTags.filter { sel -> availableFormulations.none { it.id == sel.id } }
-                        customTags.forEach { cTag ->
-                            Card(
-                                shape = RoundedCornerShape(12.dp),
-                                colors = CardDefaults.cardColors(containerColor = SurfaceLow),
-                                border = BorderStroke(1.dp, ChampagneGold),
+                        if (selectedTags.isEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = SurfaceLow,
+                                border = BorderStroke(1.dp, BorderSubtle),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(20.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    Icon(Icons.Default.Sell, contentDescription = null, tint = ChampagneGold, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(text = "${cTag.brand} • ${cTag.productName}", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                        val zoneName = cTag.zone.name.replace('_', ' ')
-                                        Text(text = "${cTag.shadeName} • $${cTag.retailPrice.toInt()} ($zoneName)", color = TextMuted, fontSize = 11.sp)
-                                    }
-                                    IconButton(
-                                        onClick = { selectedTags.remove(cTag) },
-                                        modifier = Modifier.size(28.dp)
-                                    ) {
-                                        Icon(Icons.Default.Close, contentDescription = "Remove Tag", tint = Color(0xFFE53935), modifier = Modifier.size(16.dp))
-                                    }
+                                    Icon(
+                                        imageVector = Icons.Default.Sell,
+                                        contentDescription = null,
+                                        tint = ChampagneGold.copy(alpha = 0.6f),
+                                        modifier = Modifier.size(26.dp)
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text(
+                                        text = "No Products Tagged Yet",
+                                        color = TextPrimary,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = "Touch anywhere on your photo above to drop a pinpoint tag, or tap '+ Create Custom Tag'.",
+                                        color = TextMuted,
+                                        fontSize = 11.sp,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
                                 }
                             }
-                        }
-
-                        // Display Preset Formulations
-                        availableFormulations.forEach { prod ->
-                            val isTagSelected = selectedTags.any { it.id == prod.id }
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (isTagSelected) ChampagneGold.copy(alpha = 0.12f) else SurfaceLow,
-                                border = BorderStroke(1.dp, if (isTagSelected) ChampagneGold else BorderSubtle),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        if (isTagSelected) selectedTags.removeAll { it.id == prod.id }
-                                        else selectedTags.add(prod)
-                                    }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                        } else {
+                            selectedTags.forEach { tag ->
+                                Card(
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = CardDefaults.cardColors(containerColor = SurfaceLow),
+                                    border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.6f)),
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(20.dp)
-                                            .clip(CircleShape)
-                                            .background(if (isTagSelected) ChampagneGold else Color.Transparent)
-                                            .border(1.dp, ChampagneGold, CircleShape),
-                                        contentAlignment = Alignment.Center
+                                    Row(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        if (isTagSelected) {
-                                            Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = ChampagneGold.copy(alpha = 0.15f),
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Sell,
+                                                    contentDescription = null,
+                                                    tint = ChampagneGold,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
                                         }
-                                    }
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(text = "${prod.brand} • ${prod.productName}", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                        Text(text = "${prod.shadeName} • $${prod.retailPrice.toInt()}", color = TextMuted, fontSize = 11.sp)
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "${tag.brand} • ${tag.productName}",
+                                                color = TextPrimary,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            val zoneName = if (tag.zone == FacialZone.PINPOINT) "Pinpoint Placement" else tag.zone.name.replace('_', ' ')
+                                            Text(
+                                                text = "${tag.shadeName} • $${tag.retailPrice.toInt()} ($zoneName)",
+                                                color = TextMuted,
+                                                fontSize = 11.sp
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { selectedTags.remove(tag) },
+                                            modifier = Modifier.size(28.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Close,
+                                                contentDescription = "Remove Tag",
+                                                tint = Color(0xFFE53935),
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -800,7 +745,7 @@ fun CreatePostScreen(
                                 "Curated haute editorial look created for BeMe ✨ Recreated with luxury formulations."
                             }
                             val finalUri = croppedImageResultUri
-                                ?: (if (activeImageSource is Uri) activeImageSource.toString() else "look_sunset_glamour")
+                                ?: activeImageSource?.toString() ?: ""
 
                             onPublish(
                                 resolvedTitle,
