@@ -15,7 +15,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Sell
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -45,6 +47,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -75,9 +78,10 @@ fun CreatePostScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     var title by remember { mutableStateOf("") }
     var caption by remember { mutableStateOf("") }
-    var location by remember { mutableStateOf("Paris Haute Couture Week") }
+    var location by remember { mutableStateOf("") }
 
     // Active image source from device gallery (no placeholder images of other people)
     var activeImageSource by remember { mutableStateOf<Any?>(null) }
@@ -146,73 +150,16 @@ fun CreatePostScreen(
                 }
 
                 Text(
-                    text = if (!isCroppedConfirmed) "CROP & FRAME" else "EDITORIAL DETAILS",
+                    text = if (!isCroppedConfirmed) "CROP & FRAME" else "POST",
                     color = ChampagneGold,
-                    fontSize = 12.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.5.sp
                 )
 
-                Button(
-                    onClick = {
-                        if (!isCroppedConfirmed) {
-                            if (loadedBitmap == null) {
-                                Toast.makeText(context, "Please choose a photo from your gallery first", Toast.LENGTH_SHORT).show()
-                                return@Button
-                            }
-                            // Perform Crop
-                            val bmp = loadedBitmap
-                            if (bmp != null) {
-                                val savedUri = cropAndSaveBitmap(
-                                    context = context,
-                                    sourceBitmap = bmp,
-                                    scale = zoomScale,
-                                    panXPercent = panOffsetX,
-                                    panYPercent = panOffsetY,
-                                    targetAspectRatio = selectedAspectRatio.ratio
-                                )
-                                if (savedUri != null) {
-                                    croppedImageResultUri = savedUri
-                                    isCroppedConfirmed = true
-                                } else {
-                                    Toast.makeText(context, "Framing applied", Toast.LENGTH_SHORT).show()
-                                    isCroppedConfirmed = true
-                                }
-                            } else {
-                                isCroppedConfirmed = true
-                            }
-                        } else {
-                            // Final Publish
-                            val resolvedTitle = title.trim().ifBlank { "Editorial Beauty Creation" }
-                            val resolvedCaption = caption.trim().ifBlank {
-                                "Curated haute editorial look created for BeMe ✨ Recreated with luxury formulations."
-                            }
-                            val finalUri = croppedImageResultUri
-                                ?: activeImageSource?.toString() ?: ""
-
-                            onPublish(
-                                resolvedTitle,
-                                resolvedCaption,
-                                location.trim(),
-                                finalUri,
-                                selectedAspectRatio.ratio,
-                                selectedTags.toList()
-                            )
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = ChampagneGold),
-                    shape = RoundedCornerShape(9999.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        text = if (!isCroppedConfirmed) "Next →" else "Publish ✨",
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                // Spacer to keep title centered (Publish button removed)
+                Spacer(modifier = Modifier.size(40.dp))
             }
-
             HorizontalDivider(color = BorderSubtle)
 
             Column(
@@ -286,7 +233,7 @@ fun CreatePostScreen(
                                 }
                                 Spacer(modifier = Modifier.height(14.dp))
                                 Text(
-                                    text = "Choose Photo to Post",
+                                    text = "Select Photo",
                                     color = SilkIvory,
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold
@@ -414,7 +361,7 @@ fun CreatePostScreen(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    // Device Gallery Selector Action Button
+                    // Select Photo Action Button
                     Button(
                         onClick = {
                             photoPickerLauncher.launch(
@@ -437,12 +384,56 @@ fun CreatePostScreen(
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
-                                text = if (loadedBitmap != null) "Choose a Different Photo" else "Select Photo from Device Gallery",
+                                text = "Select Photo",
                                 color = TextPrimary,
-                                fontSize = 13.sp,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Next button moved below Select Photo button
+                    Button(
+                        onClick = {
+                            if (loadedBitmap == null) {
+                                Toast.makeText(context, "Please select a photo first", Toast.LENGTH_SHORT).show()
+                                return@Button
+                            }
+                            val bmp = loadedBitmap
+                            if (bmp != null) {
+                                val savedUri = cropAndSaveBitmap(
+                                    context = context,
+                                    sourceBitmap = bmp,
+                                    scale = zoomScale,
+                                    panXPercent = panOffsetX,
+                                    panYPercent = panOffsetY,
+                                    targetAspectRatio = selectedAspectRatio.ratio
+                                )
+                                if (savedUri != null) {
+                                    croppedImageResultUri = savedUri
+                                    isCroppedConfirmed = true
+                                } else {
+                                    Toast.makeText(context, "Framing applied", Toast.LENGTH_SHORT).show()
+                                    isCroppedConfirmed = true
+                                }
+                            } else {
+                                isCroppedConfirmed = true
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = ChampagneGold),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                    ) {
+                        Text(
+                            text = "Next →",
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 } else {
                     // ─── STAGE 2: DETAILS & FORMULATIONS ────────────────────
@@ -555,7 +546,7 @@ fun CreatePostScreen(
                         value = title,
                         onValueChange = { title = it },
                         singleLine = true,
-                        label = { Text("Look Title", color = TextMuted) },
+                        label = { Text("Title", color = TextMuted) },
                         placeholder = { Text("e.g. Gilded Golden Hour Radiance", color = TextMuted.copy(alpha = 0.5f)) },
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = TextPrimary,
@@ -571,14 +562,14 @@ fun CreatePostScreen(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    // Caption / Story Input
+                    // Description Input
                     OutlinedTextField(
                         value = caption,
                         onValueChange = { caption = it },
                         minLines = 3,
                         maxLines = 6,
-                        label = { Text("Editorial Story & Technique", color = TextMuted) },
-                        placeholder = { Text("Describe the formulation layers, lighting, and cut-crease technique...", color = TextMuted.copy(alpha = 0.5f)) },
+                        label = { Text("Description", color = TextMuted) },
+                        placeholder = { Text("Write a description for your look...", color = TextMuted.copy(alpha = 0.5f)) },
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = TextPrimary,
                             unfocusedTextColor = TextPrimary,
@@ -593,23 +584,129 @@ fun CreatePostScreen(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    // Location Input
-                    OutlinedTextField(
-                        value = location,
-                        onValueChange = { location = it },
-                        singleLine = true,
-                        label = { Text("Event / Location", color = TextMuted) },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = TextPrimary,
-                            unfocusedTextColor = TextPrimary,
-                            focusedBorderColor = ChampagneGold,
-                            unfocusedBorderColor = BorderSubtle,
-                            focusedContainerColor = SurfaceLow,
-                            unfocusedContainerColor = SurfaceLow
-                        ),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    // Location Input with Google Suggestions
+                    var isLocationFocused by remember { mutableStateOf(false) }
+                    val googleLocations = remember {
+                        listOf(
+                            "Paris, France",
+                            "Paris Haute Couture Week, Paris, France",
+                            "Milan Fashion Week, Milan, Italy",
+                            "New York Fashion Week, New York, NY",
+                            "London Fashion Week, London, United Kingdom",
+                            "Beverly Hills, CA, USA",
+                            "Fifth Avenue, New York, NY",
+                            "Champs-Élysées, Paris, France",
+                            "SoHo Studio, New York, NY",
+                            "Tokyo, Japan",
+                            "Ginza, Tokyo, Japan",
+                            "Miami Beach, FL, USA",
+                            "Dubai, United Arab Emirates",
+                            "Cannes, France",
+                            "Tribeca, New York, NY",
+                            "West Hollywood, Los Angeles, CA",
+                            "Rodeo Drive, Beverly Hills, CA",
+                            "Place Vendôme, Paris, France",
+                            "Seoul, South Korea",
+                            "Gangnam District, Seoul, South Korea",
+                            "Sydney, Australia",
+                            "Toronto, Canada",
+                            "Rome, Italy",
+                            "Madrid, Spain"
+                        )
+                    }
+                    val locationSuggestions = remember(location) {
+                        if (location.trim().length >= 1) {
+                            googleLocations.filter {
+                                it.contains(location.trim(), ignoreCase = true) && !it.equals(location.trim(), ignoreCase = true)
+                            }.take(4)
+                        } else {
+                            emptyList()
+                        }
+                    }
+
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        OutlinedTextField(
+                            value = location,
+                            onValueChange = {
+                                location = it
+                                isLocationFocused = true
+                            },
+                            singleLine = true,
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Place,
+                                    contentDescription = null,
+                                    tint = ChampagneGold,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            },
+                            trailingIcon = {
+                                if (location.isNotBlank()) {
+                                    IconButton(onClick = { location = "" }) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = "Clear",
+                                            tint = TextMuted,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            },
+                            label = { Text("Location", color = TextMuted) },
+                            placeholder = { Text("Start typing city or venue...", color = TextMuted.copy(alpha = 0.5f)) },
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = TextPrimary,
+                                unfocusedTextColor = TextPrimary,
+                                focusedBorderColor = ChampagneGold,
+                                unfocusedBorderColor = BorderSubtle,
+                                focusedContainerColor = SurfaceLow,
+                                unfocusedContainerColor = SurfaceLow
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged { isLocationFocused = it.isFocused }
+                        )
+
+                        DropdownMenu(
+                            expanded = isLocationFocused && locationSuggestions.isNotEmpty(),
+                            onDismissRequest = { isLocationFocused = false },
+                            modifier = Modifier
+                                .fillMaxWidth(0.9f)
+                                .background(SurfaceLow)
+                                .border(1.dp, ChampagneGold.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                        ) {
+                            locationSuggestions.forEach { suggestion ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Place,
+                                                contentDescription = null,
+                                                tint = ChampagneGold,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(10.dp))
+                                            Text(
+                                                text = suggestion,
+                                                color = TextPrimary,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        }
+                                    },
+                                    onClick = {
+                                        location = suggestion
+                                        isLocationFocused = false
+                                        keyboardController?.hide()
+                                    }
+                                )
+                            }
+                        }
+                    }
 
                     Spacer(modifier = Modifier.height(18.dp))
 
@@ -635,7 +732,7 @@ fun CreatePostScreen(
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null, tint = ChampagneGold, modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("+ Create Custom Tag", color = ChampagneGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text("Create Custom Tag", color = ChampagneGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                     }
 
@@ -737,13 +834,11 @@ fun CreatePostScreen(
 
                     Spacer(modifier = Modifier.height(24.dp))
 
-                    // Big Publish Button
+                    // Primary Post Button
                     Button(
                         onClick = {
-                            val resolvedTitle = title.trim().ifBlank { "Editorial Beauty Creation" }
-                            val resolvedCaption = caption.trim().ifBlank {
-                                "Curated haute editorial look created for BeMe ✨ Recreated with luxury formulations."
-                            }
+                            val resolvedTitle = title.trim().ifBlank { "Editorial Creation" }
+                            val resolvedCaption = caption.trim()
                             val finalUri = croppedImageResultUri
                                 ?: activeImageSource?.toString() ?: ""
 
@@ -763,7 +858,7 @@ fun CreatePostScreen(
                             .height(52.dp)
                     ) {
                         Text(
-                            text = "Publish Editorial Look to Feed ✨",
+                            text = "Post",
                             color = Color.White,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold
