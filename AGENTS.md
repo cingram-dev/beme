@@ -53,3 +53,13 @@ When the user speaks to you:
    - Aggregate outputs from all teams.
    - Inspect diffs and ensure consistency across shared code and client apps.
    - Present a concise executive summary to the user with clickable file links.
+
+4. **Release Distribution Protocol (MANDATORY)**:
+   - Every Firebase App Distribution release MUST include the tester groups `--groups "main-group,testers"`.
+   - Never release without specifying tester groups.
+   - Current active tester groups:
+     - `main-group` (Display: Main Group): `chr1st3nd0@gmail.com`, `marchelle.ingram@gmail.com`
+     - `testers` (Display: Testers): `chr1st3nd0@gmail.com`, `marchelle.ingram@gmail.com`
+   - Use `./distribute.ps1 -ReleaseNotes "..."` or run:
+     `firebase.cmd appdistribution:distribute <apk> --app "1:425605698324:android:7d9f19051a07bde4d5e801" --release-notes "<notes>" --groups "main-group,testers"`
+
