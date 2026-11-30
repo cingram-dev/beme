@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 enum class FacialZone {
+    PINPOINT,
     CHEEKBONES,
     EYES,
     LIPS,

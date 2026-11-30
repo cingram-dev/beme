@@ -5,7 +5,11 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -40,6 +44,92 @@ import com.ingram.beme.domain.model.LookPost
 import com.ingram.beme.domain.model.ProductTag
 import com.ingram.beme.ui.theme.*
 
+// ─── 0. DRAGGABLE & PULSING PRODUCT PIN ─────────────────────────────────────
+@Composable
+fun DraggableProductPin(
+    tag: ProductTag,
+    containerWidthPx: Float,
+    containerHeightPx: Float,
+    onPositionChanged: (Float, Float) -> Unit,
+    onClick: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    var isDragging by remember { mutableStateOf(false) }
+    val infiniteTransition = rememberInfiniteTransition(label = "pulse")
+    val pulseScale by infiniteTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.3f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "scale"
+    )
+
+    val currentScale = if (isDragging) 1.55f else pulseScale
+    val haloColor = if (isDragging) ChampagneGold else Color.White
+
+    Row(
+        modifier = modifier
+            .pointerInput(tag.id, containerWidthPx, containerHeightPx) {
+                detectDragGestures(
+                    onDragStart = { isDragging = true },
+                    onDragEnd = { isDragging = false },
+                    onDragCancel = { isDragging = false },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        if (containerWidthPx > 0f && containerHeightPx > 0f) {
+                            val newX = (tag.xPercent + dragAmount.x / containerWidthPx).coerceIn(0.04f, 0.96f)
+                            val newY = (tag.yPercent + dragAmount.y / containerHeightPx).coerceIn(0.04f, 0.96f)
+                            onPositionChanged(newX, newY)
+                        }
+                    }
+                )
+            }
+            .clickable { onClick() },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            if (isDragging) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(ChampagneGold.copy(alpha = 0.35f))
+                        .border(1.5.dp, ChampagneGold, CircleShape)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(if (isDragging) 18.dp else 14.dp)
+                    .graphicsLayer {
+                        scaleX = currentScale
+                        scaleY = currentScale
+                    }
+                    .clip(CircleShape)
+                    .background(Color.White)
+                    .border(2.dp, haloColor, CircleShape)
+            )
+        }
+        Spacer(modifier = Modifier.width(6.dp))
+        Surface(
+            shape = RoundedCornerShape(9999.dp),
+            color = if (isDragging) ChampagneGold else SurfaceLow.copy(alpha = 0.92f),
+            border = BorderStroke(1.dp, if (isDragging) Color.White else BorderSubtle),
+            shadowElevation = if (isDragging) 6.dp else 1.dp
+        ) {
+            val dragCoordText = "${(tag.xPercent * 100).toInt()}%, ${(tag.yPercent * 100).toInt()}%"
+            Text(
+                text = if (isDragging) "✋ ${tag.brand} ($dragCoordText)" else "${tag.brand} • $${tag.retailPrice.toInt()}",
+                color = if (isDragging) Color.White else SilkIvory,
+                fontSize = 11.sp,
+                fontWeight = if (isDragging) FontWeight.Bold else FontWeight.Medium,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+            )
+        }
+    }
+}
+
 // ─── 1. CREATE PRODUCT TAG DIALOG ───────────────────────────────────────────
 @Composable
 fun CreateProductTagDialog(
@@ -52,7 +142,7 @@ fun CreateProductTagDialog(
     var productName by remember { mutableStateOf("") }
     var shadeName by remember { mutableStateOf("") }
     var retailPriceText by remember { mutableStateOf("28") }
-    var selectedZone by remember { mutableStateOf(FacialZone.CHEEKBONES) }
+    var selectedZone by remember { mutableStateOf(FacialZone.PINPOINT) }
     var affiliateUrl by remember { mutableStateOf("") }
     var techniqueNote by remember { mutableStateOf("") }
 
@@ -75,6 +165,39 @@ fun CreateProductTagDialog(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                // Touch/Pinpoint Location Badge
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = ChampagneGold.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(text = "📍", fontSize = 14.sp)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                val coordLabel = "${(initialXPercent * 100).toInt()}% × ${(initialYPercent * 100).toInt()}%"
+                                Text(
+                                    text = "PINPOINT PLACEMENT ($coordLabel)",
+                                    color = ChampagneGold,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.5.sp
+                                )
+                                Text(
+                                    text = "Touch photo to start, drag pin anytime to refine location",
+                                    color = TextMuted,
+                                    fontSize = 10.sp
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // Quick Brand Chips
                 item {
                     Text(text = "POPULAR BRANDS", color = ChampagneGold, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
@@ -170,7 +293,7 @@ fun CreateProductTagDialog(
                                 modifier = Modifier.clickable { selectedZone = zone }
                             ) {
                                 Text(
-                                    text = zone.name.replace("_", " "),
+                                    text = if (zone == FacialZone.PINPOINT) "📍 PINPOINT (EXACT)" else zone.name.replace('_', ' '),
                                     color = if (isSel) Color.White else TextPrimary,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
@@ -354,24 +477,27 @@ fun ManageLookTagsDialog(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Interactive Photo Canvas with Hotspot Pins
+                // Interactive Photo Canvas with Draggable Hotspot Pins
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(280.dp)
+                        .height(290.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(Color.Black)
                         .border(1.5.dp, ChampagneGold, RoundedCornerShape(16.dp))
                         .pointerInput(Unit) {
                             detectTapGestures { offset ->
-                                pendingTapPercentX = (offset.x / size.width.toFloat()).coerceIn(0.05f, 0.95f)
-                                pendingTapPercentY = (offset.y / size.height.toFloat()).coerceIn(0.05f, 0.95f)
+                                pendingTapPercentX = (offset.x / size.width.toFloat()).coerceIn(0.04f, 0.96f)
+                                pendingTapPercentY = (offset.y / size.height.toFloat()).coerceIn(0.04f, 0.96f)
                                 isAddingTag = true
                             }
                         }
                 ) {
                     val boxW = maxWidth
                     val boxH = maxHeight
+                    val density = LocalDensity.current
+                    val boxWidthPx = with(density) { maxWidth.toPx() }
+                    val boxHeightPx = with(density) { maxHeight.toPx() }
 
                     AsyncImage(
                         model = ImageRequest.Builder(context).data(photoModel).crossfade(true).build(),
@@ -380,34 +506,41 @@ fun ManageLookTagsDialog(
                         modifier = Modifier.fillMaxSize()
                     )
 
-                    // Render current tags with pulsing pins
+                    // Render current tags with DRAGGABLE pins
                     currentTags.forEach { tag ->
-                        PulsingProductPin(
+                        DraggableProductPin(
                             tag = tag,
+                            containerWidthPx = boxWidthPx,
+                            containerHeightPx = boxHeightPx,
+                            onPositionChanged = { newX, newY ->
+                                val idx = currentTags.indexOfFirst { it.id == tag.id }
+                                if (idx != -1) {
+                                    currentTags[idx] = tag.copy(xPercent = newX, yPercent = newY)
+                                }
+                            },
                             modifier = Modifier
                                 .align(Alignment.TopStart)
                                 .offset(
                                     x = boxW * tag.xPercent,
                                     y = boxH * tag.yPercent
-                                ),
-                            onClick = {}
+                                )
                         )
                     }
 
                     // Bottom instruction pill
                     Surface(
                         shape = RoundedCornerShape(9999.dp),
-                        color = Color.Black.copy(alpha = 0.7f),
+                        color = Color.Black.copy(alpha = 0.75f),
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(bottom = 10.dp)
                     ) {
                         Text(
-                            text = "Tap photo to place tag pin",
-                            color = ChampagneGold,
+                            text = "✨ Touch photo to start tag • Drag pins to reposition",
+                            color = SilkIvory,
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                         )
                     }
                 }

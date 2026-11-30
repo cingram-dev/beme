@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -524,24 +525,27 @@ fun CreatePostScreen(
                 } else {
                     // ─── STAGE 2: DETAILS & FORMULATIONS ────────────────────
 
-                    // Interactive Cropped Preview Canvas with Live Pin Placement
+                    // Interactive Cropped Preview Canvas with Live Draggable Pins
                     BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(260.dp)
+                            .height(270.dp)
                             .clip(RoundedCornerShape(16.dp))
                             .background(Color.Black)
                             .border(1.5.dp, ChampagneGold, RoundedCornerShape(16.dp))
                             .pointerInput(Unit) {
                                 detectTapGestures { offset ->
-                                    pendingPinX = (offset.x / size.width.toFloat()).coerceIn(0.05f, 0.95f)
-                                    pendingPinY = (offset.y / size.height.toFloat()).coerceIn(0.05f, 0.95f)
+                                    pendingPinX = (offset.x / size.width.toFloat()).coerceIn(0.04f, 0.96f)
+                                    pendingPinY = (offset.y / size.height.toFloat()).coerceIn(0.04f, 0.96f)
                                     isAddingCustomTag = true
                                 }
                             }
                     ) {
                         val boxW = maxWidth
                         val boxH = maxHeight
+                        val density = LocalDensity.current
+                        val boxWidthPx = with(density) { maxWidth.toPx() }
+                        val boxHeightPx = with(density) { maxHeight.toPx() }
                         val thumbModel: Any = croppedImageResultUri ?: activeImageSource ?: R.drawable.look_sunset_glamour
                         AsyncImage(
                             model = ImageRequest.Builder(context).data(thumbModel).crossfade(true).build(),
@@ -550,17 +554,24 @@ fun CreatePostScreen(
                             modifier = Modifier.fillMaxSize()
                         )
 
-                        // Render pulsing pins for all selected tags
+                        // Render DRAGGABLE pins for all selected tags
                         selectedTags.forEach { tag ->
-                            PulsingProductPin(
+                            DraggableProductPin(
                                 tag = tag,
+                                containerWidthPx = boxWidthPx,
+                                containerHeightPx = boxHeightPx,
+                                onPositionChanged = { newX, newY ->
+                                    val idx = selectedTags.indexOfFirst { it.id == tag.id }
+                                    if (idx != -1) {
+                                        selectedTags[idx] = tag.copy(xPercent = newX, yPercent = newY)
+                                    }
+                                },
                                 modifier = Modifier
                                     .align(Alignment.TopStart)
                                     .offset(
                                         x = boxW * tag.xPercent,
                                         y = boxH * tag.yPercent
-                                    ),
-                                onClick = {}
+                                    )
                             )
                         }
 
@@ -606,11 +617,11 @@ fun CreatePostScreen(
                                 .padding(bottom = 10.dp)
                         ) {
                             Text(
-                                text = "Tap photo to drop pin & tag formulation",
+                                text = "✨ Touch photo to start tag • Drag pins to reposition",
                                 color = SilkIvory,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                             )
                         }
                     }
