@@ -79,8 +79,8 @@ fun DraggableProductPin(
                     onDrag = { change, dragAmount ->
                         change.consume()
                         if (containerWidthPx > 0f && containerHeightPx > 0f) {
-                            val newX = (tag.xPercent + dragAmount.x / containerWidthPx).coerceIn(0.04f, 0.96f)
-                            val newY = (tag.yPercent + dragAmount.y / containerHeightPx).coerceIn(0.04f, 0.96f)
+                            val newX = (tag.xPercent + dragAmount.x / containerWidthPx).coerceIn(0.005f, 0.995f)
+                            val newY = (tag.yPercent + dragAmount.y / containerHeightPx).coerceIn(0.005f, 0.995f)
                             onPositionChanged(newX, newY)
                         }
                     }
@@ -142,7 +142,7 @@ fun CreateProductTagDialog(
     var productName by remember { mutableStateOf("") }
     var shadeName by remember { mutableStateOf("") }
     var retailPriceText by remember { mutableStateOf("28") }
-    var selectedZone by remember { mutableStateOf(FacialZone.PINPOINT) }
+    val selectedZone = FacialZone.PINPOINT
     var affiliateUrl by remember { mutableStateOf("") }
     var techniqueNote by remember { mutableStateOf("") }
 
@@ -277,31 +277,6 @@ fun CreateProductTagDialog(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
-                }
-
-                // Facial Zone Chips
-                item {
-                    Text(text = "FACIAL ZONE", color = ChampagneGold, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                    Spacer(modifier = Modifier.height(4.dp))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(FacialZone.values()) { zone ->
-                            val isSel = zone == selectedZone
-                            Surface(
-                                shape = RoundedCornerShape(9999.dp),
-                                color = if (isSel) ChampagneGold else SurfaceMid,
-                                border = BorderStroke(1.dp, if (isSel) ChampagneGold else BorderSubtle),
-                                modifier = Modifier.clickable { selectedZone = zone }
-                            ) {
-                                Text(
-                                    text = if (zone == FacialZone.PINPOINT) "📍 PINPOINT (EXACT)" else zone.name.replace('_', ' '),
-                                    color = if (isSel) Color.White else TextPrimary,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                )
-                            }
-                        }
-                    }
                 }
 
                 // Price Field
@@ -487,8 +462,8 @@ fun ManageLookTagsDialog(
                         .border(1.5.dp, ChampagneGold, RoundedCornerShape(16.dp))
                         .pointerInput(Unit) {
                             detectTapGestures { offset ->
-                                pendingTapPercentX = (offset.x / size.width.toFloat()).coerceIn(0.04f, 0.96f)
-                                pendingTapPercentY = (offset.y / size.height.toFloat()).coerceIn(0.04f, 0.96f)
+                                pendingTapPercentX = (offset.x / size.width.toFloat()).coerceIn(0.005f, 0.995f)
+                                pendingTapPercentY = (offset.y / size.height.toFloat()).coerceIn(0.005f, 0.995f)
                                 isAddingTag = true
                             }
                         }

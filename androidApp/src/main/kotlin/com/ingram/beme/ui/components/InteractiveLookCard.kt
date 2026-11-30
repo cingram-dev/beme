@@ -1,5 +1,7 @@
 package com.ingram.beme.ui.components
 
+import android.net.Uri
+import java.io.File
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -61,10 +63,12 @@ fun InteractiveLookCard(
 
     val photoRequest = remember(post.imageUrl, defaultDrawable) {
         val modelData: Any = when {
-            post.imageUrl.startsWith("content://") || post.imageUrl.startsWith("file://") -> post.imageUrl
+            post.imageUrl.startsWith("content:") || post.imageUrl.startsWith("file:") || post.imageUrl.startsWith("/") -> {
+                if (post.imageUrl.startsWith("/")) Uri.fromFile(File(post.imageUrl)) else Uri.parse(post.imageUrl)
+            }
+            post.imageUrl.startsWith("http://") || post.imageUrl.startsWith("https://") -> post.imageUrl
             post.imageUrl.contains("smoky") -> R.drawable.look_smoky
             post.imageUrl.contains("sunset") -> R.drawable.look_sunset_glamour
-            post.imageUrl.isNotBlank() && post.imageUrl.startsWith("http") -> post.imageUrl
             else -> defaultDrawable
         }
         ImageRequest.Builder(context)

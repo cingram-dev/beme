@@ -84,6 +84,7 @@ fun CreatePostScreen(
     var title by remember { mutableStateOf("") }
     var caption by remember { mutableStateOf("") }
     var location by remember { mutableStateOf("") }
+    var isLocationFocused by remember { mutableStateOf(false) }
 
     // Active image source from device gallery (no placeholder images of other people)
     var activeImageSource by remember { mutableStateOf<Any?>(null) }
@@ -164,10 +165,19 @@ fun CreatePostScreen(
             }
             HorizontalDivider(color = BorderSubtle)
 
+            val scrollState = rememberScrollState()
+
+            LaunchedEffect(isLocationFocused) {
+                if (isLocationFocused) {
+                    scrollState.animateScrollTo(scrollState.maxValue)
+                }
+            }
+
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .verticalScroll(rememberScrollState())
+                    .imePadding()
+                    .verticalScroll(scrollState)
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -409,12 +419,12 @@ fun CreatePostScreen(
                                 )
                                 if (savedUri != null) {
                                     croppedImageResultUri = savedUri
-                                    isCroppedConfirmed = true
                                 } else {
-                                    Toast.makeText(context, "Framing applied", Toast.LENGTH_SHORT).show()
-                                    isCroppedConfirmed = true
+                                    croppedImageResultUri = activeImageSource?.toString()
                                 }
+                                isCroppedConfirmed = true
                             } else {
+                                croppedImageResultUri = activeImageSource?.toString()
                                 isCroppedConfirmed = true
                             }
                         },
@@ -434,18 +444,51 @@ fun CreatePostScreen(
                 } else {
                     // ─── STAGE 2: DETAILS & FORMULATIONS ────────────────────
 
-                    // Interactive Cropped Preview Canvas with Live Draggable Pins
+                    // Top Row: Info pill & Reframe Button (Placed outside canvas so pins can drag anywhere)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(9999.dp),
+                            color = SurfaceMid,
+                            border = BorderStroke(1.dp, BorderSubtle)
+                        ) {
+                            Text(
+                                text = "${selectedAspectRatio.label} • %.1fx Zoom".format(zoomScale),
+                                color = ChampagneGold,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = { isCroppedConfirmed = false },
+                            shape = RoundedCornerShape(9999.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(containerColor = SurfaceLow),
+                            border = BorderStroke(1.dp, ChampagneGold),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                        ) {
+                            Text("Reframe", color = ChampagneGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    // Interactive Cropped Preview Canvas with Full Live Draggable Pins
                     BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(270.dp)
+                            .height(290.dp)
                             .clip(RoundedCornerShape(16.dp))
                             .background(Color.Black)
                             .border(1.5.dp, ChampagneGold, RoundedCornerShape(16.dp))
                             .pointerInput(Unit) {
                                 detectTapGestures { offset ->
-                                    pendingPinX = (offset.x / size.width.toFloat()).coerceIn(0.04f, 0.96f)
-                                    pendingPinY = (offset.y / size.height.toFloat()).coerceIn(0.04f, 0.96f)
+                                    pendingPinX = (offset.x / size.width.toFloat()).coerceIn(0.005f, 0.995f)
+                                    pendingPinY = (offset.y / size.height.toFloat()).coerceIn(0.005f, 0.995f)
                                     isAddingCustomTag = true
                                 }
                             }
@@ -463,7 +506,7 @@ fun CreatePostScreen(
                             modifier = Modifier.fillMaxSize()
                         )
 
-                        // Render DRAGGABLE pins for all selected tags
+                        // Render DRAGGABLE pins for all selected tags (centered with -17.dp)
                         selectedTags.forEach { tag ->
                             DraggableProductPin(
                                 tag = tag,
@@ -478,61 +521,28 @@ fun CreatePostScreen(
                                 modifier = Modifier
                                     .align(Alignment.TopStart)
                                     .offset(
-                                        x = boxW * tag.xPercent,
-                                        y = boxH * tag.yPercent
+                                        x = (boxW * tag.xPercent - 17.dp).coerceAtLeast(0.dp),
+                                        y = (boxH * tag.yPercent - 17.dp).coerceAtLeast(0.dp)
                                     )
                             )
                         }
+                    }
 
-                        // Top Row: Info pill & Reframe Button
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(9999.dp),
-                                color = Color.Black.copy(alpha = 0.65f),
-                                border = BorderStroke(1.dp, BorderSubtle)
-                            ) {
-                                Text(
-                                    text = "${selectedAspectRatio.label} • %.1fx Zoom".format(zoomScale),
-                                    color = ChampagneGold,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
-                            }
+                    Spacer(modifier = Modifier.height(6.dp))
 
-                            OutlinedButton(
-                                onClick = { isCroppedConfirmed = false },
-                                shape = RoundedCornerShape(9999.dp),
-                                colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.Black.copy(alpha = 0.65f)),
-                                border = BorderStroke(1.dp, ChampagneGold),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-                            ) {
-                                Text("Reframe", color = ChampagneGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-
-                        // Bottom tap hint pill
-                        Surface(
-                            shape = RoundedCornerShape(9999.dp),
-                            color = Color.Black.copy(alpha = 0.75f),
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(bottom = 10.dp)
-                        ) {
-                            Text(
-                                text = "✨ Touch photo to start tag • Drag pins to reposition",
-                                color = SilkIvory,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                            )
-                        }
+                    // Bottom tap hint pill (outside canvas)
+                    Surface(
+                        shape = RoundedCornerShape(9999.dp),
+                        color = SurfaceMid,
+                        border = BorderStroke(1.dp, BorderSubtle)
+                    ) {
+                        Text(
+                            text = "✨ Touch photo to start tag • Drag pins to reposition",
+                            color = SilkIvory,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                        )
                     }
 
                     Spacer(modifier = Modifier.height(18.dp))
@@ -581,7 +591,6 @@ fun CreatePostScreen(
                     Spacer(modifier = Modifier.height(14.dp))
 
                     // Location Input with Google Suggestions
-                    var isLocationFocused by remember { mutableStateOf(false) }
                     val googleLocations = remember {
                         listOf(
                             "Paris, France",
@@ -664,19 +673,41 @@ fun CreatePostScreen(
                                 .onFocusChanged { isLocationFocused = it.isFocused }
                         )
 
-                        DropdownMenu(
-                            expanded = isLocationFocused && locationSuggestions.isNotEmpty(),
-                            onDismissRequest = { isLocationFocused = false },
-                            modifier = Modifier
-                                .fillMaxWidth(0.9f)
-                                .background(SurfaceLow)
-                                .border(1.dp, ChampagneGold.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-                        ) {
-                            locationSuggestions.forEach { suggestion ->
-                                DropdownMenuItem(
-                                    text = {
+                        if (isLocationFocused && locationSuggestions.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Card(
+                                shape = RoundedCornerShape(12.dp),
+                                colors = CardDefaults.cardColors(containerColor = SurfaceLow),
+                                border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.5f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "SUGGESTED LOCATIONS",
+                                            color = ChampagneGold,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 1.sp
+                                        )
+                                    }
+                                    HorizontalDivider(color = BorderSubtle.copy(alpha = 0.5f))
+
+                                    locationSuggestions.forEachIndexed { index, suggestion ->
                                         Row(
-                                            modifier = Modifier.fillMaxWidth(),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    location = suggestion
+                                                    isLocationFocused = false
+                                                    keyboardController?.hide()
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Icon(
@@ -693,13 +724,14 @@ fun CreatePostScreen(
                                                 fontWeight = FontWeight.Medium
                                             )
                                         }
-                                    },
-                                    onClick = {
-                                        location = suggestion
-                                        isLocationFocused = false
-                                        keyboardController?.hide()
+                                        if (index < locationSuggestions.size - 1) {
+                                            HorizontalDivider(
+                                                color = BorderSubtle.copy(alpha = 0.3f),
+                                                modifier = Modifier.padding(horizontal = 12.dp)
+                                            )
+                                        }
                                     }
-                                )
+                                }
                             }
                         }
                     }
@@ -1018,7 +1050,7 @@ private fun cropAndSaveBitmap(
         FileOutputStream(cacheFile).use { out ->
             finalBmp.compress(Bitmap.CompressFormat.JPEG, 90, out)
         }
-        cacheFile.toURI().toString()
+        Uri.fromFile(cacheFile).toString()
     } catch (t: Throwable) {
         t.printStackTrace()
         null
