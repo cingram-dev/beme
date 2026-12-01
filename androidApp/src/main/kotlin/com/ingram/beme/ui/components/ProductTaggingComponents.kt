@@ -8,10 +8,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
+import kotlin.math.hypot
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -46,52 +52,186 @@ import com.ingram.beme.domain.model.LookPost
 import com.ingram.beme.domain.model.ProductTag
 import com.ingram.beme.ui.theme.*
 
-// ─── 0. DRAGGABLE & PULSING PRODUCT PIN ─────────────────────────────────────
+// ─── 0. FULL-CANVAS INTERACTIVE TAGGING PHOTO (SMOOTH 1:1 DRAG + TAP TO ADD) ──
 @Composable
-fun DraggableProductPin(
-    tag: ProductTag,
-    containerWidthPx: Float,
-    containerHeightPx: Float,
-    onPositionChanged: (Float, Float) -> Unit,
-    onClick: () -> Unit = {},
+fun InteractiveTaggingCanvas(
+    imageModel: Any,
+    fallbackDrawable: Int,
+    contentDescription: String,
+    aspectRatio: Float,
+    tags: List<ProductTag>,
+    onUpdateTagPosition: (tagId: String, xPercent: Float, yPercent: Float) -> Unit,
+    onTapEmpty: (xPercent: Float, yPercent: Float) -> Unit,
+    onDragStateChanged: (isDragging: Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var isDragging by remember { mutableStateOf(false) }
-    val infiniteTransition = rememberInfiniteTransition(label = "pulse")
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val touchSlop = LocalViewConfiguration.current.touchSlop
+
+    var activeDraggedTagId by remember { mutableStateOf<String?>(null) }
+
+    val latestTags by rememberUpdatedState(tags)
+    val latestOnUpdateTag by rememberUpdatedState(onUpdateTagPosition)
+    val latestOnTapEmpty by rememberUpdatedState(onTapEmpty)
+    val latestOnDragStateChanged by rememberUpdatedState(onDragStateChanged)
+
+    val hitRadiusPx = with(density) { 44.dp.toPx() }
+    val pillReachPx = with(density) { 150.dp.toPx() }
+    val pillBackPx = with(density) { 26.dp.toPx() }
+    val pillHalfHeightPx = with(density) { 28.dp.toPx() }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .aspectRatio(aspectRatio.coerceIn(0.5625f, 1.33f))
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color.Black)
+            .border(1.5.dp, ChampagneGold, RoundedCornerShape(16.dp))
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val w = size.width.toFloat()
+                    val h = size.height.toFloat()
+                    if (w <= 0f || h <= 0f) return@awaitEachGesture
+
+                    // Hit-test pins in canvas coordinates (never fights moving child offsets)
+                    var hitTag: ProductTag? = null
+                    var bestDist = Float.MAX_VALUE
+                    for (tag in latestTags) {
+                        val pinX = tag.xPercent * w
+                        val pinY = tag.yPercent * h
+                        val dist = hypot(down.position.x - pinX, down.position.y - pinY)
+                        val flipLeft = tag.xPercent > 0.62f
+                        val inPill = if (!flipLeft) {
+                            down.position.x in (pinX - pillBackPx)..(pinX + pillReachPx) &&
+                                down.position.y in (pinY - pillHalfHeightPx)..(pinY + pillHalfHeightPx)
+                        } else {
+                            down.position.x in (pinX - pillReachPx)..(pinX + pillBackPx) &&
+                                down.position.y in (pinY - pillHalfHeightPx)..(pinY + pillHalfHeightPx)
+                        }
+                        if ((dist <= hitRadiusPx || inPill) && dist < bestDist) {
+                            bestDist = dist
+                            hitTag = tag
+                        }
+                    }
+
+                    if (hitTag != null) {
+                        // Consume immediately in Initial pass so verticalScroll NEVER slides the preview box
+                        down.consume()
+                        activeDraggedTagId = hitTag.id
+                        latestOnDragStateChanged(true)
+                        val grabOffsetX = down.position.x - (hitTag.xPercent * w)
+                        val grabOffsetY = down.position.y - (hitTag.yPercent * h)
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    change.consume()
+                                    break
+                                }
+                                change.consume()
+                                val newX = ((change.position.x - grabOffsetX) / w).coerceIn(0.02f, 0.98f)
+                                val newY = ((change.position.y - grabOffsetY) / h).coerceIn(0.02f, 0.98f)
+                                latestOnUpdateTag(hitTag.id, newX, newY)
+                            }
+                        } finally {
+                            activeDraggedTagId = null
+                            latestOnDragStateChanged(false)
+                        }
+                    } else {
+                        // Empty spot touched: detect clean tap without breaking parent scroll
+                        val startPos = down.position
+                        var movedTooFar = false
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            val dist = hypot(change.position.x - startPos.x, change.position.y - startPos.y)
+                            if (dist > touchSlop) {
+                                movedTooFar = true
+                                break
+                            }
+                            if (!change.pressed) {
+                                if (!movedTooFar && !change.isConsumed) {
+                                    val tapX = (startPos.x / w).coerceIn(0.02f, 0.98f)
+                                    val tapY = (startPos.y / h).coerceIn(0.02f, 0.98f)
+                                    latestOnTapEmpty(tapX, tapY)
+                                }
+                                break
+                            }
+                        }
+                    }
+                }
+            }
+    ) {
+        val boxW = maxWidth
+        val boxH = maxHeight
+
+        AsyncImage(
+            model = ImageRequest.Builder(context)
+                .data(imageModel)
+                .crossfade(true)
+                .error(fallbackDrawable)
+                .fallback(fallbackDrawable)
+                .build(),
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+
+        tags.forEach { tag ->
+            val isDragging = tag.id == activeDraggedTagId
+            val flipLeft = tag.xPercent > 0.62f
+            TagPinVisual(
+                tag = tag,
+                isDragging = isDragging,
+                flipLeft = flipLeft,
+                modifier = if (!flipLeft) {
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .offset(
+                            x = boxW * tag.xPercent - 17.dp,
+                            y = boxH * tag.yPercent - 17.dp
+                        )
+                } else {
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(
+                            x = -(boxW * (1f - tag.xPercent) - 17.dp),
+                            y = boxH * tag.yPercent - 17.dp
+                        )
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun TagPinVisual(
+    tag: ProductTag,
+    isDragging: Boolean,
+    flipLeft: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "pinPulse")
     val pulseScale by infiniteTransition.animateFloat(
         initialValue = 1f,
-        targetValue = 1.3f,
+        targetValue = 1.25f,
         animationSpec = infiniteRepeatable(
             animation = tween(1400, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "scale"
     )
-
-    val currentScale = if (isDragging) 1.55f else pulseScale
+    val currentScale = if (isDragging) 1.45f else pulseScale
     val haloColor = if (isDragging) ChampagneGold else Color.White
 
-    Row(
-        modifier = modifier
-            .pointerInput(tag.id, containerWidthPx, containerHeightPx) {
-                detectDragGestures(
-                    onDragStart = { isDragging = true },
-                    onDragEnd = { isDragging = false },
-                    onDragCancel = { isDragging = false },
-                    onDrag = { change, dragAmount ->
-                        change.consume()
-                        if (containerWidthPx > 0f && containerHeightPx > 0f) {
-                            val newX = (tag.xPercent + dragAmount.x / containerWidthPx).coerceIn(0.005f, 0.995f)
-                            val newY = (tag.yPercent + dragAmount.y / containerHeightPx).coerceIn(0.005f, 0.995f)
-                            onPositionChanged(newX, newY)
-                        }
-                    }
-                )
-            }
-            .clickable { onClick() },
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(contentAlignment = Alignment.Center) {
+    val dotContent: @Composable () -> Unit = {
+        Box(
+            modifier = Modifier.size(34.dp),
+            contentAlignment = Alignment.Center
+        ) {
             if (isDragging) {
                 Box(
                     modifier = Modifier
@@ -113,21 +253,35 @@ fun DraggableProductPin(
                     .border(2.dp, haloColor, CircleShape)
             )
         }
-        Spacer(modifier = Modifier.width(6.dp))
+    }
+
+    val labelContent: @Composable () -> Unit = {
         Surface(
             shape = RoundedCornerShape(9999.dp),
-            color = if (isDragging) ChampagneGold else SurfaceLow.copy(alpha = 0.92f),
+            color = if (isDragging) ChampagneGold else SurfaceLow.copy(alpha = 0.94f),
             border = BorderStroke(1.dp, if (isDragging) Color.White else BorderSubtle),
             shadowElevation = if (isDragging) 6.dp else 1.dp
         ) {
-            val dragCoordText = "${(tag.xPercent * 100).toInt()}%, ${(tag.yPercent * 100).toInt()}%"
             Text(
-                text = if (isDragging) "✋ ${tag.brand} ($dragCoordText)" else "${tag.brand} • $${tag.retailPrice.toInt()}",
+                text = "${tag.brand} • $${tag.retailPrice.toInt()}",
                 color = if (isDragging) Color.White else SilkIvory,
                 fontSize = 11.sp,
                 fontWeight = if (isDragging) FontWeight.Bold else FontWeight.Medium,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
             )
+        }
+    }
+
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (!flipLeft) {
+            dotContent()
+            labelContent()
+        } else {
+            labelContent()
+            dotContent()
         }
     }
 }
@@ -167,39 +321,6 @@ fun CreateProductTagDialog(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Touch/Pinpoint Location Badge
-                item {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = ChampagneGold.copy(alpha = 0.12f),
-                        border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.5f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(text = "📍", fontSize = 14.sp)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column {
-                                val coordLabel = "${(initialXPercent * 100).toInt()}% × ${(initialYPercent * 100).toInt()}%"
-                                Text(
-                                    text = "PINPOINT PLACEMENT ($coordLabel)",
-                                    color = ChampagneGold,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.5.sp
-                                )
-                                Text(
-                                    text = "Touch photo to start, drag pin anytime to refine location",
-                                    color = TextMuted,
-                                    fontSize = 10.sp
-                                )
-                            }
-                        }
-                    }
-                }
-
                 // Quick Brand Chips
                 item {
                     Text(text = "POPULAR BRANDS", color = ChampagneGold, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
@@ -456,56 +577,25 @@ fun ManageLookTagsDialog(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Interactive Photo Canvas with Draggable Hotspot Pins
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(290.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color.Black)
-                        .border(1.5.dp, ChampagneGold, RoundedCornerShape(16.dp))
-                        .pointerInput(Unit) {
-                            detectTapGestures { offset ->
-                                pendingTapPercentX = (offset.x / size.width.toFloat()).coerceIn(0.005f, 0.995f)
-                                pendingTapPercentY = (offset.y / size.height.toFloat()).coerceIn(0.005f, 0.995f)
-                                isAddingTag = true
-                            }
+                // Interactive Photo Canvas with Full-Image Smooth Dragging
+                InteractiveTaggingCanvas(
+                    imageModel = photoModel,
+                    fallbackDrawable = defaultDrawable,
+                    contentDescription = post.title,
+                    aspectRatio = post.imageAspectRatio,
+                    tags = currentTags,
+                    onUpdateTagPosition = { tagId, newX, newY ->
+                        val idx = currentTags.indexOfFirst { it.id == tagId }
+                        if (idx != -1) {
+                            currentTags[idx] = currentTags[idx].copy(xPercent = newX, yPercent = newY)
                         }
-                ) {
-                    val boxW = maxWidth
-                    val boxH = maxHeight
-                    val density = LocalDensity.current
-                    val boxWidthPx = with(density) { maxWidth.toPx() }
-                    val boxHeightPx = with(density) { maxHeight.toPx() }
-
-                    AsyncImage(
-                        model = ImageRequest.Builder(context).data(photoModel).crossfade(true).build(),
-                        contentDescription = post.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-
-                    // Render current tags with DRAGGABLE pins
-                    currentTags.forEach { tag ->
-                        DraggableProductPin(
-                            tag = tag,
-                            containerWidthPx = boxWidthPx,
-                            containerHeightPx = boxHeightPx,
-                            onPositionChanged = { newX, newY ->
-                                val idx = currentTags.indexOfFirst { it.id == tag.id }
-                                if (idx != -1) {
-                                    currentTags[idx] = tag.copy(xPercent = newX, yPercent = newY)
-                                }
-                            },
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .offset(
-                                    x = (boxW * tag.xPercent - 17.dp).coerceAtLeast(0.dp),
-                                    y = (boxH * tag.yPercent - 17.dp).coerceAtLeast(0.dp)
-                                )
-                        )
+                    },
+                    onTapEmpty = { tapX, tapY ->
+                        pendingTapPercentX = tapX
+                        pendingTapPercentY = tapY
+                        isAddingTag = true
                     }
-                }
+                )
 
                 Spacer(modifier = Modifier.height(6.dp))
 
@@ -613,7 +703,7 @@ fun ManageLookTagsDialog(
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = "${tag.shadeName} • $${tag.retailPrice.toInt()} (${tag.zone.name.replace("_", " ")})",
+                                        text = "${tag.shadeName} • $${tag.retailPrice.toInt()}",
                                         color = TextMuted,
                                         fontSize = 11.sp
                                     )

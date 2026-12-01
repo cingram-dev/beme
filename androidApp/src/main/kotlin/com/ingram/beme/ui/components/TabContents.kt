@@ -820,6 +820,7 @@ private fun EditPostDialog(
     var editLocation by remember(post.id) { mutableStateOf(post.location ?: "") }
     val editedTags = remember(post.id) { mutableStateListOf<ProductTag>().apply { addAll(post.tags) } }
     var isAddingTag by remember { mutableStateOf(false) }
+    var isDraggingPin by remember { mutableStateOf(false) }
     var pendingPinX by remember { mutableFloatStateOf(0.5f) }
     var pendingPinY by remember { mutableFloatStateOf(0.5f) }
 
@@ -891,64 +892,30 @@ private fun EditPostDialog(
                     modifier = Modifier
                         .weight(1f)
                         .imePadding()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(rememberScrollState(), enabled = !isDraggingPin)
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Interactive Photo Preview with Draggable Pins
-                    BoxWithConstraints(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(290.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Color.Black)
-                            .border(1.5.dp, ChampagneGold, RoundedCornerShape(16.dp))
-                            .pointerInput(Unit) {
-                                detectTapGestures { offset ->
-                                    pendingPinX = (offset.x / size.width.toFloat()).coerceIn(0.005f, 0.995f)
-                                    pendingPinY = (offset.y / size.height.toFloat()).coerceIn(0.005f, 0.995f)
-                                    isAddingTag = true
-                                }
+                    // Full Aspect-Ratio Interactive Photo Canvas with Smooth 1:1 Pin Dragging
+                    InteractiveTaggingCanvas(
+                        imageModel = photoModel,
+                        fallbackDrawable = defaultDrawable,
+                        contentDescription = post.title,
+                        aspectRatio = post.imageAspectRatio,
+                        tags = editedTags,
+                        onUpdateTagPosition = { tagId, newX, newY ->
+                            val idx = editedTags.indexOfFirst { it.id == tagId }
+                            if (idx != -1) {
+                                editedTags[idx] = editedTags[idx].copy(xPercent = newX, yPercent = newY)
                             }
-                    ) {
-                        val boxW = maxWidth
-                        val boxH = maxHeight
-                        val density = LocalDensity.current
-                        val boxWidthPx = with(density) { maxWidth.toPx() }
-                        val boxHeightPx = with(density) { maxHeight.toPx() }
-
-                        AsyncImage(
-                            model = ImageRequest.Builder(context)
-                                .data(photoModel)
-                                .crossfade(true)
-                                .error(defaultDrawable)
-                                .fallback(defaultDrawable)
-                                .build(),
-                            contentDescription = post.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-
-                        editedTags.forEach { tag ->
-                            DraggableProductPin(
-                                tag = tag,
-                                containerWidthPx = boxWidthPx,
-                                containerHeightPx = boxHeightPx,
-                                onPositionChanged = { newX, newY ->
-                                    val idx = editedTags.indexOfFirst { it.id == tag.id }
-                                    if (idx != -1) {
-                                        editedTags[idx] = tag.copy(xPercent = newX, yPercent = newY)
-                                    }
-                                },
-                                modifier = Modifier
-                                    .align(Alignment.TopStart)
-                                    .offset(
-                                        x = (boxW * tag.xPercent - 17.dp).coerceAtLeast(0.dp),
-                                        y = (boxH * tag.yPercent - 17.dp).coerceAtLeast(0.dp)
-                                    )
-                            )
-                        }
-                    }
+                        },
+                        onTapEmpty = { tapX, tapY ->
+                            pendingPinX = tapX
+                            pendingPinY = tapY
+                            isAddingTag = true
+                        },
+                        onDragStateChanged = { dragging -> isDraggingPin = dragging }
+                    )
 
                     Spacer(modifier = Modifier.height(6.dp))
 

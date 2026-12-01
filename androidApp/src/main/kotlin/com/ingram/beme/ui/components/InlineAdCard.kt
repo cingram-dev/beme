@@ -164,7 +164,7 @@ fun InlineAdCard(
                     shape = RoundedCornerShape(9999.dp)
                 ) {
                     Text(
-                        text = ad.ctaText,
+                        text = ad.ctaText.replace("→", "").replace("->", "").trim(),
                         color = Color.White,
                         fontSize = 13.sp,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Bold

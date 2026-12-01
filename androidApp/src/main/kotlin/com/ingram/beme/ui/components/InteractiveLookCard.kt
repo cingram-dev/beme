@@ -103,7 +103,11 @@ fun InteractiveLookCard(
                         .border(1.5.dp, ChampagneGold, CircleShape)
                 )
                 Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
+                val trimmedLocation = post.location?.trim().orEmpty()
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.Center
+                ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = post.artistHandle,
@@ -116,12 +120,14 @@ fun InteractiveLookCard(
                             Text(text = "✦", color = ChampagneGold, fontSize = 12.sp)
                         }
                     }
-                    post.location?.let {
-                        Text(text = it, color = TextMuted, fontSize = 12.sp)
+                    if (trimmedLocation.isNotEmpty()) {
+                        Text(text = trimmedLocation, color = TextMuted, fontSize = 12.sp)
                     }
                 }
-                IconButton(onClick = { showPins = !showPins }) {
-                    Text(text = if (showPins) "🏷️" else "👁️", fontSize = 16.sp)
+                if (post.tags.isNotEmpty()) {
+                    IconButton(onClick = { showPins = !showPins }) {
+                        Text(text = if (showPins) "🏷️" else "👁️", fontSize = 16.sp)
+                    }
                 }
             }
 
@@ -144,37 +150,50 @@ fun InteractiveLookCard(
                 )
 
                 // Overlay Glowing Hotspot Pins
-                if (showPins) {
+                if (showPins && post.tags.isNotEmpty()) {
                     post.tags.forEach { tag ->
+                        val flipLeft = tag.xPercent > 0.62f
                         PulsingProductPin(
                             tag = tag,
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .offset(
-                                    x = containerWidth * tag.xPercent,
-                                    y = containerHeight * tag.yPercent
-                                ),
+                            flipLeft = flipLeft,
+                            modifier = if (!flipLeft) {
+                                Modifier
+                                    .align(Alignment.TopStart)
+                                    .offset(
+                                        x = containerWidth * tag.xPercent - 12.dp,
+                                        y = containerHeight * tag.yPercent - 12.dp
+                                    )
+                            } else {
+                                Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset(
+                                        x = -(containerWidth * (1f - tag.xPercent) - 12.dp),
+                                        y = containerHeight * tag.yPercent - 12.dp
+                                    )
+                            },
                             onClick = { onTagClicked(tag) }
                         )
                     }
                 }
 
-                // Floating Action Pill: View Products
-                Button(
-                    onClick = onViewAllTags,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(16.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = SurfaceLow),
-                    shape = RoundedCornerShape(9999.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, BorderSubtle)
-                ) {
-                    Text(
-                        text = "🛍️ View Products (${post.tags.size})",
-                        color = ChampagneGold,
-                        fontSize = 12.sp,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
-                    )
+                // Floating Action Pill: View Products (ONLY shown when at least 1 product is tagged)
+                if (post.tags.isNotEmpty()) {
+                    Button(
+                        onClick = onViewAllTags,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(16.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = SurfaceLow),
+                        shape = RoundedCornerShape(9999.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, BorderSubtle)
+                    ) {
+                        Text(
+                            text = "🛍️ View Products (${post.tags.size})",
+                            color = ChampagneGold,
+                            fontSize = 12.sp,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                        )
+                    }
                 }
             }
 
@@ -265,6 +284,7 @@ fun InteractiveLookCard(
 fun PulsingProductPin(
     tag: ProductTag,
     onClick: () -> Unit,
+    flipLeft: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "pulse")
@@ -278,24 +298,26 @@ fun PulsingProductPin(
         label = "scale"
     )
 
-    Row(
-        modifier = modifier
-            .clickable { onClick() },
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        // High-performance hardware layer scale without triggering layout remeasurement
+    val dotContent: @Composable () -> Unit = {
         Box(
-            modifier = Modifier
-                .size(14.dp)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
-                .clip(CircleShape)
-                .background(Color.White)
-                .border(2.dp, ChampagneGold, CircleShape)
-        )
-        Spacer(modifier = Modifier.width(6.dp))
+            modifier = Modifier.size(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(14.dp)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .clip(CircleShape)
+                    .background(Color.White)
+                    .border(2.dp, ChampagneGold, CircleShape)
+            )
+        }
+    }
+
+    val pillContent: @Composable () -> Unit = {
         Surface(
             shape = RoundedCornerShape(9999.dp),
             color = SurfaceLow.copy(alpha = 0.9f),
@@ -308,6 +330,20 @@ fun PulsingProductPin(
                 fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
             )
+        }
+    }
+
+    Row(
+        modifier = modifier
+            .clickable { onClick() },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (!flipLeft) {
+            dotContent()
+            pillContent()
+        } else {
+            pillContent()
+            dotContent()
         }
     }
 }

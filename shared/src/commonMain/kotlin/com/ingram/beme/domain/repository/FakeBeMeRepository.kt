@@ -108,7 +108,7 @@ class FakeBeMeRepository : BeMeRepository {
         headline = "The New Haute Radiance Base",
         bodyText = "Infused with botanical squalane and light-refracting pearls. 48 couture formulations crafted for studio cameras.",
         creativeImageUrl = "https://beme-782f8.web.app/assets/phone-screenshot-5.png",
-        ctaText = "Explore Collection →",
+        ctaText = "Explore Collection",
         destinationUrl = "https://sephora.com/brand/sephora-collection",
         isNativeAdMob = true,
         adMobUnitId = "ca-app-pub-3940256099942544/2247696110"
