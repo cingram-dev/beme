@@ -20,7 +20,7 @@ interface BeMeRepository {
 
     // Personal user posts for gallery & editing/deleting & tagging
     fun getUserPosts(): Flow<List<LookPost>>
-    suspend fun updateUserPost(postId: String, newTitle: String, newCaption: String)
+    suspend fun updateUserPost(postId: String, newTitle: String, newCaption: String, newLocation: String? = null)
     suspend fun deleteUserPost(postId: String)
     suspend fun updateLookTags(lookId: String, tags: List<ProductTag>)
 

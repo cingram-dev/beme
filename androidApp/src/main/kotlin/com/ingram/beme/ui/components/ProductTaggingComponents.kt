@@ -1,5 +1,7 @@
 package com.ingram.beme.ui.components
 
+import android.net.Uri
+import java.io.File
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -391,10 +393,12 @@ fun ManageLookTagsDialog(
 
     val defaultDrawable = if (post.id.contains("smoky")) R.drawable.look_smoky else R.drawable.look_sunset_glamour
     val photoModel: Any = when {
-        post.imageUrl.startsWith("content://") || post.imageUrl.startsWith("file://") -> post.imageUrl
+        post.imageUrl.startsWith("content:") || post.imageUrl.startsWith("file:") || post.imageUrl.startsWith("/") -> {
+            if (post.imageUrl.startsWith("/")) Uri.fromFile(File(post.imageUrl)) else Uri.parse(post.imageUrl)
+        }
+        post.imageUrl.startsWith("http://") || post.imageUrl.startsWith("https://") -> post.imageUrl
         post.imageUrl.contains("smoky") -> R.drawable.look_smoky
         post.imageUrl.contains("sunset") -> R.drawable.look_sunset_glamour
-        post.imageUrl.isNotBlank() && post.imageUrl.startsWith("http") -> post.imageUrl
         else -> defaultDrawable
     }
 
@@ -496,23 +500,25 @@ fun ManageLookTagsDialog(
                             modifier = Modifier
                                 .align(Alignment.TopStart)
                                 .offset(
-                                    x = boxW * tag.xPercent,
-                                    y = boxH * tag.yPercent
+                                    x = (boxW * tag.xPercent - 17.dp).coerceAtLeast(0.dp),
+                                    y = (boxH * tag.yPercent - 17.dp).coerceAtLeast(0.dp)
                                 )
                         )
                     }
+                }
 
-                    // Bottom instruction pill
+                Spacer(modifier = Modifier.height(6.dp))
+
+                // Bottom instruction pill (outside canvas so 100% of image is draggable)
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Surface(
                         shape = RoundedCornerShape(9999.dp),
-                        color = Color.Black.copy(alpha = 0.75f),
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 10.dp)
+                        color = SurfaceMid,
+                        border = BorderStroke(1.dp, BorderSubtle)
                     ) {
                         Text(
                             text = "✨ Touch photo to start tag • Drag pins to reposition",
-                            color = SilkIvory,
+                            color = TextSecondary,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
@@ -520,7 +526,7 @@ fun ManageLookTagsDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 // Tag List Header & Manual Add Button
                 Row(
@@ -542,7 +548,7 @@ fun ManageLookTagsDialog(
                     }) {
                         Icon(Icons.Default.Add, contentDescription = null, tint = ChampagneGold, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("+ Add Tag", color = ChampagneGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("Add Tag", color = ChampagneGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 

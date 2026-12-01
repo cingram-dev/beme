@@ -1,9 +1,13 @@
 package com.ingram.beme.ui.components
 
+import android.net.Uri
+import java.io.File
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -11,13 +15,18 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.GridOn
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Sell
 import com.ingram.beme.domain.model.ProductTag
 import androidx.compose.material.icons.filled.MoreVert
@@ -28,14 +37,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.ingram.beme.R
@@ -366,16 +382,14 @@ fun ProfileTabContent(
     userPosts: List<LookPost>,
     followersCount: Int,
     likesCount: Int,
-    onEditPost: (postId: String, newTitle: String, newCaption: String) -> Unit,
+    onEditPost: (postId: String, newTitle: String, newCaption: String, newLocation: String, newTags: List<ProductTag>) -> Unit,
     onDeletePost: (postId: String) -> Unit,
-    onSaveTags: (postId: String, tags: List<ProductTag>) -> Unit = { _, _ -> },
     onOpenPostCreator: () -> Unit = {},
     onSignOut: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var editingPost by remember { mutableStateOf<LookPost?>(null) }
     var deletingPost by remember { mutableStateOf<LookPost?>(null) }
-    var managingTagsPost by remember { mutableStateOf<LookPost?>(null) }
 
     val initials = remember(name, handle) {
         val nameWords = name.trim().split("\\s+".toRegex()).filter { it.isNotBlank() }
@@ -391,9 +405,8 @@ fun ProfileTabContent(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 18.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(top = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // Monogram Avatar displaying member's exact initials
         item {
@@ -413,11 +426,15 @@ fun ProfileTabContent(
                     letterSpacing = 2.sp
                 )
             }
+            Spacer(modifier = Modifier.height(14.dp))
         }
 
         // Name & Handle
         item {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                modifier = Modifier.padding(horizontal = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 Text(
                     text = name.ifBlank { handle.removePrefix("@") },
                     color = TextPrimary,
@@ -446,7 +463,7 @@ fun ProfileTabContent(
                 Surface(
                     shape = RoundedCornerShape(9999.dp),
                     color = ChampagneGold.copy(alpha = 0.12f),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.5f))
+                    border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.5f))
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
@@ -464,6 +481,7 @@ fun ProfileTabContent(
                     }
                 }
             }
+            Spacer(modifier = Modifier.height(16.dp))
         }
 
         // ─── PROFILE STATS ROW ────────────────────────────────────────────────
@@ -471,8 +489,10 @@ fun ProfileTabContent(
             Card(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = SurfaceLow),
-                border = androidx.compose.foundation.BorderStroke(1.dp, BorderSubtle),
-                modifier = Modifier.fillMaxWidth()
+                border = BorderStroke(1.dp, BorderSubtle),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp)
             ) {
                 Row(
                     modifier = Modifier
@@ -508,10 +528,11 @@ fun ProfileTabContent(
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold
                         )
-                        Text(text = "Editorial Looks", color = TextMuted, fontSize = 11.sp)
+                        Text(text = "Posts", color = TextMuted, fontSize = 11.sp)
                     }
                 }
             }
+            Spacer(modifier = Modifier.height(14.dp))
         }
 
         // ─── POST EDITORIAL LOOK BUTTON ─────────────────────────────────────
@@ -522,6 +543,7 @@ fun ProfileTabContent(
                 shape = RoundedCornerShape(9999.dp),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = 18.dp)
                     .height(48.dp)
             ) {
                 Row(
@@ -543,38 +565,62 @@ fun ProfileTabContent(
                     )
                 }
             }
+            Spacer(modifier = Modifier.height(18.dp))
         }
 
-        // ─── PERSONAL POSTS GALLERY HEADER ──────────────────────────────────
+        // ─── INSTAGRAM-STYLE GRID TAB BAR ───────────────────────────────────
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "MY EDITORIAL GALLERY (${userPosts.size})",
-                    color = ChampagneGold,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp
-                )
-                Text(
-                    text = "Scrollable Gallery",
-                    color = TextMuted,
-                    fontSize = 11.sp
-                )
+            Column(modifier = Modifier.fillMaxWidth()) {
+                HorizontalDivider(color = BorderSubtle)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.width(120.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.GridOn,
+                                contentDescription = "Posts Grid",
+                                tint = TextPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = "POSTS (${userPosts.size})",
+                                color = TextPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(2.dp)
+                                .background(ChampagneGold)
+                        )
+                    }
+                }
+                HorizontalDivider(color = BorderSubtle)
             }
         }
 
-        // ─── GALLERY ITEMS ──────────────────────────────────────────────────
+        // ─── EDGE-TO-EDGE 3-COLUMN INSTAGRAM PHOTO GRID ─────────────────────
         if (userPosts.isEmpty()) {
             item {
                 Card(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = SurfaceLow),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, BorderSubtle),
-                    modifier = Modifier.fillMaxWidth()
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 20.dp)
                 ) {
                     Box(
                         modifier = Modifier
@@ -583,7 +629,7 @@ fun ProfileTabContent(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "No portfolio looks published yet.\nCreate your first look to build your tier ranking!",
+                            text = "No posts published yet.\nTap 'Post Editorial Look' above to share your first look!",
                             color = TextMuted,
                             fontSize = 12.sp,
                             textAlign = TextAlign.Center
@@ -592,105 +638,78 @@ fun ProfileTabContent(
                 }
             }
         } else {
-            items(userPosts, key = { it.id }) { post ->
-                GalleryPostCard(
-                    post = post,
-                    onEdit = { editingPost = post },
-                    onDelete = { deletingPost = post },
-                    onManageTags = { managingTagsPost = post }
-                )
+            val postRows = userPosts.chunked(3)
+            items(postRows.size, key = { rowIndex -> "grid_row_${rowIndex}_${postRows[rowIndex].first().id}" }) { rowIndex ->
+                val rowPosts = postRows[rowIndex]
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    for (col in 0 until 3) {
+                        if (col < rowPosts.size) {
+                            val post = rowPosts[col]
+                            ProfileGridTile(
+                                post = post,
+                                onClick = { editingPost = post },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .aspectRatio(0.8f)
+                            )
+                        } else {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
             }
         }
 
         // Sign Out Button
         item {
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(22.dp))
             OutlinedButton(
                 onClick = onSignOut,
                 shape = RoundedCornerShape(9999.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, BorderSubtle),
+                border = BorderStroke(1.dp, BorderSubtle),
                 colors = ButtonDefaults.outlinedButtonColors(containerColor = SurfaceLow),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = 18.dp)
                     .height(46.dp)
             ) {
                 Text(text = "Sign Out of BeMe", color = TextMuted, fontSize = 13.sp)
             }
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(28.dp))
         }
     }
 
-    // ─── EDIT POST DIALOG ───────────────────────────────────────────────────
+    // ─── FULL-SCREEN EDIT POST MODAL (OPENED ON GRID TILE CLICK) ────────────
     editingPost?.let { post ->
-        var editTitle by remember { mutableStateOf(post.title) }
-        var editCaption by remember { mutableStateOf(post.caption) }
-
-        AlertDialog(
-            onDismissRequest = { editingPost = null },
-            title = {
-                Text(text = "Edit Editorial Look", color = TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        EditPostDialog(
+            post = post,
+            onDismiss = { editingPost = null },
+            onSave = { newTitle, newCaption, newLocation, newTags ->
+                onEditPost(post.id, newTitle, newCaption, newLocation, newTags)
+                editingPost = null
             },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = editTitle,
-                        onValueChange = { editTitle = it },
-                        label = { Text("Look Title", color = TextMuted) },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = TextPrimary,
-                            unfocusedTextColor = TextPrimary,
-                            focusedBorderColor = ChampagneGold,
-                            unfocusedBorderColor = BorderSubtle
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = editCaption,
-                        onValueChange = { editCaption = it },
-                        label = { Text("Look Caption", color = TextMuted) },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = TextPrimary,
-                            unfocusedTextColor = TextPrimary,
-                            focusedBorderColor = ChampagneGold,
-                            unfocusedBorderColor = BorderSubtle
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                        minLines = 3,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onEditPost(post.id, editTitle.trim(), editCaption.trim())
-                        editingPost = null
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = ChampagneGold)
-                ) {
-                    Text("Save Changes", color = Color.White)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { editingPost = null }) {
-                    Text("Cancel", color = TextMuted)
-                }
-            },
-            containerColor = SurfaceLow
+            onRequestDelete = {
+                editingPost = null
+                deletingPost = post
+            }
         )
     }
 
-    // ─── DELETE POST DIALOG ─────────────────────────────────────────────────
+    // ─── DELETE POST CONFIRMATION DIALOG ────────────────────────────────────
     deletingPost?.let { post ->
         AlertDialog(
             onDismissRequest = { deletingPost = null },
             title = {
-                Text(text = "Delete Look?", color = TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text(text = "Delete Post?", color = TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
             },
             text = {
                 Text(
-                    text = "Are you sure you want to remove \"${post.title}\" from your gallery? This will also remove it from the community feed.",
+                    text = "Are you sure you want to remove \"${post.title}\" from your profile? This will also remove it from the community feed.",
                     color = TextSecondary,
                     fontSize = 13.sp
                 )
@@ -714,147 +733,467 @@ fun ProfileTabContent(
             containerColor = SurfaceLow
         )
     }
+}
 
-    // ─── RETROACTIVE MANAGE PRODUCT TAGS DIALOG ─────────────────────────────
-    managingTagsPost?.let { post ->
-        ManageLookTagsDialog(
-            post = post,
-            onDismiss = { managingTagsPost = null },
-            onSaveTags = { newTags ->
-                onSaveTags(post.id, newTags)
-                managingTagsPost = null
-            }
-        )
+private fun resolveLookImageModel(post: LookPost): Any {
+    val defaultDrawable = if (post.id.contains("smoky")) R.drawable.look_smoky else R.drawable.look_sunset_glamour
+    return when {
+        post.imageUrl.startsWith("content:") || post.imageUrl.startsWith("file:") || post.imageUrl.startsWith("/") -> {
+            if (post.imageUrl.startsWith("/")) Uri.fromFile(File(post.imageUrl)) else Uri.parse(post.imageUrl)
+        }
+        post.imageUrl.startsWith("http://") || post.imageUrl.startsWith("https://") -> post.imageUrl
+        post.imageUrl.contains("smoky") -> R.drawable.look_smoky
+        post.imageUrl.contains("sunset") -> R.drawable.look_sunset_glamour
+        else -> defaultDrawable
     }
 }
 
 @Composable
-private fun GalleryPostCard(
+private fun ProfileGridTile(
     post: LookPost,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit,
-    onManageTags: () -> Unit = {},
+    onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = SurfaceLow),
-        border = androidx.compose.foundation.BorderStroke(1.dp, BorderSubtle),
-        modifier = modifier.fillMaxWidth()
+    val defaultDrawable = if (post.id.contains("smoky")) R.drawable.look_smoky else R.drawable.look_sunset_glamour
+    val thumbModel = remember(post.imageUrl, post.id) { resolveLookImageModel(post) }
+
+    Box(
+        modifier = modifier
+            .background(SurfaceMid)
+            .clickable(onClick = onClick)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Post Thumbnail with dynamic local / remote / fallback support
-            val defaultDrawable = if (post.id.contains("smoky")) R.drawable.look_smoky else R.drawable.look_sunset_glamour
-            val thumbModel: Any = when {
-                post.imageUrl.startsWith("content://") || post.imageUrl.startsWith("file://") -> post.imageUrl
-                post.imageUrl.contains("smoky") -> R.drawable.look_smoky
-                post.imageUrl.contains("sunset") -> R.drawable.look_sunset_glamour
-                post.imageUrl.isNotBlank() && post.imageUrl.startsWith("http") -> post.imageUrl
-                else -> defaultDrawable
-            }
-            AsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(thumbModel)
-                    .crossfade(true)
-                    .error(defaultDrawable)
-                    .fallback(defaultDrawable)
-                    .build(),
-                contentDescription = post.title,
-                contentScale = ContentScale.Crop,
+        AsyncImage(
+            model = ImageRequest.Builder(context)
+                .data(thumbModel)
+                .crossfade(true)
+                .error(defaultDrawable)
+                .fallback(defaultDrawable)
+                .build(),
+            contentDescription = post.title,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+
+        // Subtle Instagram-style top-right product tag badge if tagged
+        if (post.tags.isNotEmpty()) {
+            Surface(
+                shape = CircleShape,
+                color = Color.Black.copy(alpha = 0.52f),
                 modifier = Modifier
-                    .size(76.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
-            )
-
-            Spacer(modifier = Modifier.width(12.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = post.title,
-                    color = TextPrimary,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = post.caption,
-                    color = TextSecondary,
-                    fontSize = 11.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.Favorite,
-                        contentDescription = "Likes",
-                        tint = ChampagneGold,
-                        modifier = Modifier.size(13.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(text = post.likesCount.toString(), color = TextMuted, fontSize = 11.sp)
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Icon(
-                        imageVector = Icons.Outlined.ChatBubbleOutline,
-                        contentDescription = "Comments",
-                        tint = TextMuted,
-                        modifier = Modifier.size(13.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(text = post.commentsCount.toString(), color = TextMuted, fontSize = 11.sp)
-                }
-            }
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            // Action Buttons: Manage Tags, Edit, and Delete
-            Column(
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
             ) {
-                IconButton(
-                    onClick = onManageTags,
-                    modifier = Modifier.size(32.dp)
+                Row(
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Sell,
-                        contentDescription = "Manage Product Tags",
-                        tint = ChampagneGold,
-                        modifier = Modifier.size(16.dp)
+                        contentDescription = "Tagged Products",
+                        tint = Color.White,
+                        modifier = Modifier.size(11.dp)
                     )
-                }
-                IconButton(
-                    onClick = onEdit,
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Edit,
-                        contentDescription = "Edit Look",
-                        tint = TextSecondary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-                IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.DeleteOutline,
-                        contentDescription = "Delete Look",
-                        tint = TextMuted,
-                        modifier = Modifier.size(16.dp)
+                    Text(
+                        text = post.tags.size.toString(),
+                        color = Color.White,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun EditPostDialog(
+    post: LookPost,
+    onDismiss: () -> Unit,
+    onSave: (title: String, caption: String, location: String, tags: List<ProductTag>) -> Unit,
+    onRequestDelete: () -> Unit
+) {
+    val context = LocalContext.current
+    var editTitle by remember(post.id) { mutableStateOf(post.title) }
+    var editCaption by remember(post.id) { mutableStateOf(post.caption) }
+    var editLocation by remember(post.id) { mutableStateOf(post.location ?: "") }
+    val editedTags = remember(post.id) { mutableStateListOf<ProductTag>().apply { addAll(post.tags) } }
+    var isAddingTag by remember { mutableStateOf(false) }
+    var pendingPinX by remember { mutableFloatStateOf(0.5f) }
+    var pendingPinY by remember { mutableFloatStateOf(0.5f) }
+
+    val defaultDrawable = if (post.id.contains("smoky")) R.drawable.look_smoky else R.drawable.look_sunset_glamour
+    val photoModel = remember(post.imageUrl, post.id) { resolveLookImageModel(post) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect {
+            dialogWindow?.let { w ->
+                WindowCompat.getInsetsController(w, w.decorView).apply {
+                    isAppearanceLightStatusBars = true
+                    isAppearanceLightNavigationBars = true
+                }
+            }
+        }
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = NeutralAlabaster
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+            ) {
+                // ─── TOP ACTION BAR ─────────────────────────────────────────
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close",
+                            tint = TextPrimary
+                        )
+                    }
+
+                    Text(
+                        text = "EDIT POST",
+                        color = ChampagneGold,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.5.sp
+                    )
+
+                    IconButton(onClick = onRequestDelete) {
+                        Icon(
+                            imageVector = Icons.Default.DeleteOutline,
+                            contentDescription = "Delete Post",
+                            tint = Color(0xFFD32F2F)
+                        )
+                    }
+                }
+                HorizontalDivider(color = BorderSubtle)
+
+                // ─── SCROLLABLE EDIT FORM ───────────────────────────────────
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .imePadding()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    // Interactive Photo Preview with Draggable Pins
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(290.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color.Black)
+                            .border(1.5.dp, ChampagneGold, RoundedCornerShape(16.dp))
+                            .pointerInput(Unit) {
+                                detectTapGestures { offset ->
+                                    pendingPinX = (offset.x / size.width.toFloat()).coerceIn(0.005f, 0.995f)
+                                    pendingPinY = (offset.y / size.height.toFloat()).coerceIn(0.005f, 0.995f)
+                                    isAddingTag = true
+                                }
+                            }
+                    ) {
+                        val boxW = maxWidth
+                        val boxH = maxHeight
+                        val density = LocalDensity.current
+                        val boxWidthPx = with(density) { maxWidth.toPx() }
+                        val boxHeightPx = with(density) { maxHeight.toPx() }
+
+                        AsyncImage(
+                            model = ImageRequest.Builder(context)
+                                .data(photoModel)
+                                .crossfade(true)
+                                .error(defaultDrawable)
+                                .fallback(defaultDrawable)
+                                .build(),
+                            contentDescription = post.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+
+                        editedTags.forEach { tag ->
+                            DraggableProductPin(
+                                tag = tag,
+                                containerWidthPx = boxWidthPx,
+                                containerHeightPx = boxHeightPx,
+                                onPositionChanged = { newX, newY ->
+                                    val idx = editedTags.indexOfFirst { it.id == tag.id }
+                                    if (idx != -1) {
+                                        editedTags[idx] = tag.copy(xPercent = newX, yPercent = newY)
+                                    }
+                                },
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .offset(
+                                        x = (boxW * tag.xPercent - 17.dp).coerceAtLeast(0.dp),
+                                        y = (boxH * tag.yPercent - 17.dp).coerceAtLeast(0.dp)
+                                    )
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Surface(
+                        shape = RoundedCornerShape(9999.dp),
+                        color = SurfaceMid,
+                        border = BorderStroke(1.dp, BorderSubtle)
+                    ) {
+                        Text(
+                            text = "✨ Touch photo to add tag • Drag pins to reposition",
+                            color = TextSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    // Title Input
+                    OutlinedTextField(
+                        value = editTitle,
+                        onValueChange = { editTitle = it },
+                        singleLine = true,
+                        label = { Text("Title", color = TextMuted) },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
+                            focusedBorderColor = ChampagneGold,
+                            unfocusedBorderColor = BorderSubtle,
+                            focusedContainerColor = SurfaceLow,
+                            unfocusedContainerColor = SurfaceLow
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Description Input
+                    OutlinedTextField(
+                        value = editCaption,
+                        onValueChange = { editCaption = it },
+                        minLines = 3,
+                        maxLines = 5,
+                        label = { Text("Description", color = TextMuted) },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
+                            focusedBorderColor = ChampagneGold,
+                            unfocusedBorderColor = BorderSubtle,
+                            focusedContainerColor = SurfaceLow,
+                            unfocusedContainerColor = SurfaceLow
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Location Input
+                    OutlinedTextField(
+                        value = editLocation,
+                        onValueChange = { editLocation = it },
+                        singleLine = true,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Place,
+                                contentDescription = null,
+                                tint = ChampagneGold,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        },
+                        trailingIcon = {
+                            if (editLocation.isNotBlank()) {
+                                IconButton(onClick = { editLocation = "" }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Clear Location",
+                                        tint = TextMuted,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        },
+                        label = { Text("Location", color = TextMuted) },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
+                            focusedBorderColor = ChampagneGold,
+                            unfocusedBorderColor = BorderSubtle,
+                            focusedContainerColor = SurfaceLow,
+                            unfocusedContainerColor = SurfaceLow
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Spacer(modifier = Modifier.height(18.dp))
+
+                    // Tagged Beauty Products Section
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "TAGGED BEAUTY PRODUCTS (${editedTags.size})",
+                            color = ChampagneGold,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp
+                        )
+                        TextButton(
+                            onClick = {
+                                pendingPinX = 0.5f
+                                pendingPinY = 0.5f
+                                isAddingTag = true
+                            }
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, tint = ChampagneGold, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Create Custom Tag", color = ChampagneGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    if (editedTags.isEmpty()) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = SurfaceLow,
+                            border = BorderStroke(1.dp, BorderSubtle),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "No products tagged yet. Touch the photo above to drop a pin!",
+                                color = TextMuted,
+                                fontSize = 12.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(16.dp)
+                            )
+                        }
+                    } else {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            editedTags.forEach { tag ->
+                                Card(
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = CardDefaults.cardColors(containerColor = SurfaceLow),
+                                    border = BorderStroke(1.dp, BorderSubtle),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = ChampagneGold.copy(alpha = 0.15f),
+                                            modifier = Modifier.size(34.dp),
+                                            contentColor = ChampagneGold
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(Icons.Default.Sell, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "${tag.brand} • ${tag.productName}",
+                                                color = TextPrimary,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${tag.shadeName} • $${tag.retailPrice.toInt()}",
+                                                color = TextMuted,
+                                                fontSize = 11.sp
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { editedTags.remove(tag) },
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.DeleteOutline,
+                                                contentDescription = "Remove Tag",
+                                                tint = Color(0xFFD32F2F),
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(22.dp))
+
+                    // Save Changes Primary Button
+                    Button(
+                        onClick = {
+                            onSave(
+                                editTitle.trim().ifBlank { post.title },
+                                editCaption.trim(),
+                                editLocation.trim(),
+                                editedTags.toList()
+                            )
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = ChampagneGold),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                    ) {
+                        Text(
+                            text = "Save Changes",
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(24.dp))
+                }
+            }
+        }
+    }
+
+    if (isAddingTag) {
+        CreateProductTagDialog(
+            initialXPercent = pendingPinX,
+            initialYPercent = pendingPinY,
+            onDismiss = { isAddingTag = false },
+            onTagCreated = { newTag ->
+                editedTags.add(newTag)
+                isAddingTag = false
+            }
+        )
     }
 }

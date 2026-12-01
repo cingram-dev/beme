@@ -131,6 +131,63 @@ class FirestoreFeedService(private val context: Context) {
     }
 
     /**
+     * Update an existing look's title, caption, location, and tags in Firestore.
+     */
+    suspend fun updateLookInCloud(
+        postId: String,
+        newTitle: String,
+        newCaption: String,
+        newLocation: String?,
+        newTags: List<ProductTag>?
+    ) {
+        ensureAuth()
+        try {
+            val updates = mutableMapOf<String, Any>(
+                "title" to newTitle,
+                "caption" to newCaption
+            )
+            if (newLocation != null) {
+                updates["location"] = newLocation
+            }
+            if (newTags != null) {
+                updates["tags"] = newTags.map { tag ->
+                    mapOf(
+                        "id" to tag.id,
+                        "zone" to tag.zone.name,
+                        "xPercent" to tag.xPercent,
+                        "yPercent" to tag.yPercent,
+                        "brand" to tag.brand,
+                        "productName" to tag.productName,
+                        "shadeName" to tag.shadeName,
+                        "shadeHex" to tag.shadeHex,
+                        "retailPrice" to tag.retailPrice,
+                        "affiliateUrl" to tag.affiliateUrl,
+                        "muaApproved" to tag.muaApproved,
+                        "techniqueNote" to (tag.techniqueNote ?: "")
+                    )
+                }
+            }
+            firestore.collection("looks").document(postId).update(updates).await()
+            Log.d("FirestoreFeedService", "Updated look in Firestore: $postId")
+        } catch (t: Throwable) {
+            Log.w("FirestoreFeedService", "Could not update look $postId in Firestore (may be local-only)", t)
+        }
+    }
+
+    /**
+     * Delete a look from Firestore 'looks' collection.
+     */
+    suspend fun deleteLookFromCloud(postId: String) {
+        ensureAuth()
+        try {
+            firestore.collection("looks").document(postId).delete().await()
+            Log.d("FirestoreFeedService", "Deleted look from Firestore: $postId")
+        } catch (t: Throwable) {
+            Log.w("FirestoreFeedService", "Could not delete look $postId from Firestore", t)
+        }
+    }
+
+    /**
      * Observe global looks published by ALL users in real time.
      */
     fun observeGlobalLooks(): Flow<List<LookPost>> = callbackFlow {

@@ -390,22 +390,25 @@ class MainActivity : ComponentActivity() {
                                             userPosts = userPosts,
                                             followersCount = repository.getUserFollowersCount(),
                                             likesCount = repository.getUserTotalLikes(),
-                                            onEditPost = { postId, newTitle, newCaption ->
+                                            onEditPost = { postId, newTitle, newCaption, newLocation, newTags ->
                                                 scope.launch {
-                                                    repository.updateUserPost(postId, newTitle, newCaption)
-                                                    Toast.makeText(this@MainActivity, "Look updated successfully ✨", Toast.LENGTH_SHORT).show()
+                                                    repository.updateUserPost(postId, newTitle, newCaption, newLocation)
+                                                    repository.updateLookTags(postId, newTags)
+                                                    firestoreFeedService.updateLookInCloud(
+                                                        postId = postId,
+                                                        newTitle = newTitle,
+                                                        newCaption = newCaption,
+                                                        newLocation = newLocation,
+                                                        newTags = newTags
+                                                    )
+                                                    Toast.makeText(this@MainActivity, "Post updated ✨", Toast.LENGTH_SHORT).show()
                                                 }
                                             },
-                                                                                        onDeletePost = { postId ->
+                                            onDeletePost = { postId ->
                                                 scope.launch {
                                                     repository.deleteUserPost(postId)
-                                                    Toast.makeText(this@MainActivity, "Look deleted", Toast.LENGTH_SHORT).show()
-                                                }
-                                            },
-                                            onSaveTags = { postId, newTags ->
-                                                scope.launch {
-                                                    repository.updateLookTags(postId, newTags)
-                                                    Toast.makeText(this@MainActivity, "Formulations updated ✨", Toast.LENGTH_SHORT).show()
+                                                    firestoreFeedService.deleteLookFromCloud(postId)
+                                                    Toast.makeText(this@MainActivity, "Post deleted", Toast.LENGTH_SHORT).show()
                                                 }
                                             },
                                             onOpenPostCreator = { isCreatingPost = true },

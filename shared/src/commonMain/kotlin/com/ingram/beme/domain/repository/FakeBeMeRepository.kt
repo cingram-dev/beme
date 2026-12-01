@@ -464,12 +464,20 @@ class FakeBeMeRepository : BeMeRepository {
     // ─── PERSONAL POSTS ───────────────────────────────────────────────────────
     override fun getUserPosts(): Flow<List<LookPost>> = userPostsState.asStateFlow()
 
-    override suspend fun updateUserPost(postId: String, newTitle: String, newCaption: String) {
+    override suspend fun updateUserPost(postId: String, newTitle: String, newCaption: String, newLocation: String?) {
         userPostsState.value = userPostsState.value.map { post ->
-            if (post.id == postId) post.copy(title = newTitle, caption = newCaption) else post
+            if (post.id == postId) post.copy(
+                title = newTitle,
+                caption = newCaption,
+                location = newLocation ?: post.location
+            ) else post
         }
         feedState.value = feedState.value.map { post ->
-            if (post.id == postId) post.copy(title = newTitle, caption = newCaption) else post
+            if (post.id == postId) post.copy(
+                title = newTitle,
+                caption = newCaption,
+                location = newLocation ?: post.location
+            ) else post
         }
     }
 
