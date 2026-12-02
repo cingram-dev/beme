@@ -473,7 +473,31 @@ class MainActivity : ComponentActivity() {
                                             }
                                             BeMeTab.EXPLORE -> {
                                                 ExploreTabContent(
-                                                    onLookClicked = { activeSheetLook = it }
+                                                    looks = feedItems.filterIsInstance<FeedItem.Look>().map { it.post },
+                                                    onTagClicked = { tag ->
+                                                        selectedProductTag = tag
+                                                    },
+                                                    onViewAllTags = { look ->
+                                                        activeSheetLook = look
+                                                    },
+                                                    onLikeClicked = { look ->
+                                                        scope.launch {
+                                                            repository.toggleLikeLook(look.id)
+                                                        }
+                                                    },
+                                                    onSaveToVanityClicked = { look ->
+                                                        scope.launch {
+                                                            repository.toggleSaveToVanity(look.id)
+                                                            Toast.makeText(
+                                                                this@MainActivity,
+                                                                if (look.isSavedToVanity) "Removed from Vanity" else "Saved to Vanity Shelf",
+                                                                Toast.LENGTH_SHORT
+                                                            ).show()
+                                                        }
+                                                    },
+                                                    onCommentsClicked = { look ->
+                                                        activeCommentsLook = look
+                                                    }
                                                 )
                                             }
                                             BeMeTab.VANITY -> {

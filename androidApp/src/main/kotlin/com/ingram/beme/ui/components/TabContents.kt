@@ -2,6 +2,7 @@ package com.ingram.beme.ui.components
 
 import android.net.Uri
 import java.io.File
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -20,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -62,102 +64,174 @@ import com.ingram.beme.ui.theme.*
 
 @Composable
 fun ExploreTabContent(
-    onLookClicked: (LookPost) -> Unit,
+    looks: List<LookPost>,
+    onTagClicked: (ProductTag) -> Unit,
+    onViewAllTags: (LookPost) -> Unit,
+    onLikeClicked: (LookPost) -> Unit,
+    onSaveToVanityClicked: (LookPost) -> Unit,
+    onCommentsClicked: (LookPost) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var searchQuery by remember { mutableStateOf("") }
-    val categories = listOf("All Categories", "Eye Artistry", "Dewy Glass Skin", "Sultry Lip Gloss", "Runway Glam", "Soft Neutral")
-    var selectedCategory by remember { mutableStateOf("All Categories") }
+    var selectedLookId by remember { mutableStateOf<String?>(null) }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-    ) {
-        // Search Input
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
-            placeholder = { Text("Search formulations, brands, or verified MUAs...", color = TextMuted, fontSize = 13.sp) },
-            leadingIcon = { Text("🔍", fontSize = 14.sp) },
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = SurfaceLow,
-                unfocusedContainerColor = SurfaceLow,
-                focusedBorderColor = ChampagneGold,
-                unfocusedBorderColor = BorderSubtle,
-                focusedTextColor = TextPrimary,
-                unfocusedTextColor = TextPrimary
-            ),
-            shape = RoundedCornerShape(9999.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp)
-        )
+    val selectedLook = remember(looks, selectedLookId) {
+        selectedLookId?.let { id -> looks.firstOrNull { it.id == id } }
+    }
 
-        Spacer(modifier = Modifier.height(14.dp))
+    val filteredLooks = remember(looks, searchQuery) {
+        val q = searchQuery.trim()
+        if (q.isEmpty()) {
+            looks
+        } else {
+            looks.filter { post ->
+                post.title.contains(q, ignoreCase = true) ||
+                    post.caption.contains(q, ignoreCase = true) ||
+                    post.artistHandle.contains(q, ignoreCase = true) ||
+                    post.artistName.contains(q, ignoreCase = true) ||
+                    (post.location?.contains(q, ignoreCase = true) == true) ||
+                    post.tags.any { tag ->
+                        tag.brand.contains(q, ignoreCase = true) ||
+                            tag.productName.contains(q, ignoreCase = true) ||
+                            tag.shadeName.contains(q, ignoreCase = true)
+                    }
+            }
+        }
+    }
 
-        // Horizontal Category Chips
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(categories) { cat ->
-                val isSelected = cat == selectedCategory
-                Surface(
-                    shape = RoundedCornerShape(9999.dp),
-                    color = if (isSelected) ChampagneGold else SurfaceLow,
-                    border = androidx.compose.foundation.BorderStroke(
-                        1.dp,
-                        if (isSelected) ChampagneGold else BorderSubtle
-                    ),
-                    modifier = Modifier.clickable { selectedCategory = cat }
-                ) {
+    BackHandler(enabled = selectedLook != null) {
+        selectedLookId = null
+    }
+
+    if (selectedLook != null) {
+        // ─── OPENED POST DETAIL VIEW (FULL INTERACTIVE CARD) ────────────────
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .background(NeutralAlabaster)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = { selectedLookId = null }) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back to Explore",
+                        tint = TextPrimary
+                    )
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = cat,
-                        color = if (isSelected) Color.White else TextSecondary,
-                        fontSize = 12.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                        text = selectedLook.artistHandle,
+                        color = TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "EXPLORE",
+                        color = ChampagneGold,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.2.sp
                     )
                 }
             }
-        }
+            HorizontalDivider(color = BorderSubtle)
 
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Text(
-            text = "TRENDING FORMULATIONS",
-            color = ChampagneGold,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.sp
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Card(
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = SurfaceLow),
-            border = androidx.compose.foundation.BorderStroke(1.dp, BorderSubtle),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(text = "🔥", fontSize = 16.sp)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "WET SHINE LIP GLASS",
-                        color = TextPrimary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.weight(1f))
-                    Text(text = "✦ Trending #1", color = ChampagneGold, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "High-shine mirror reflection achieved with Fenty Beauty Gloss Bomb in 'Fenty Glow'. Tap look card to shop directly.",
-                    color = TextSecondary,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                InteractiveLookCard(
+                    post = selectedLook,
+                    onTagClicked = onTagClicked,
+                    onViewAllTags = { onViewAllTags(selectedLook) },
+                    onLikeClicked = { onLikeClicked(selectedLook) },
+                    onSaveToVanityClicked = { onSaveToVanityClicked(selectedLook) },
+                    onCommentsClicked = { onCommentsClicked(selectedLook) }
                 )
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
+    } else {
+        // ─── IMAGE-FIRST 3-COLUMN EXPLORE GALLERY ───────────────────────────
+        Column(
+            modifier = modifier.fillMaxSize()
+        ) {
+            // Search Input (Categories removed)
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                singleLine = true,
+                placeholder = { Text("Search looks, brands, or artists...", color = TextMuted, fontSize = 13.sp) },
+                leadingIcon = { Text("🔍", fontSize = 14.sp) },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Clear Search",
+                                tint = TextMuted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = SurfaceLow,
+                    unfocusedContainerColor = SurfaceLow,
+                    focusedBorderColor = ChampagneGold,
+                    unfocusedBorderColor = BorderSubtle,
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary
+                ),
+                shape = RoundedCornerShape(9999.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .height(52.dp)
+            )
+
+            if (filteredLooks.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(32.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (searchQuery.isNotBlank()) "No looks match \"$searchQuery\"" else "No looks to explore yet.",
+                        color = TextMuted,
+                        fontSize = 13.sp,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(3),
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    contentPadding = PaddingValues(bottom = 16.dp)
+                ) {
+                    items(filteredLooks, key = { it.id }) { post ->
+                        ProfileGridTile(
+                            post = post,
+                            onClick = { selectedLookId = post.id },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(0.8f)
+                        )
+                    }
+                }
             }
         }
     }
