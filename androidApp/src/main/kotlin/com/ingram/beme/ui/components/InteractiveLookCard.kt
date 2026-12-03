@@ -1,6 +1,7 @@
 package com.ingram.beme.ui.components
 
 import android.net.Uri
+import android.util.Base64
 import java.io.File
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
@@ -34,6 +35,35 @@ import com.ingram.beme.domain.model.LookPost
 import com.ingram.beme.domain.model.ProductTag
 import com.ingram.beme.ui.theme.*
 
+/**
+ * Shared image model resolver supporting:
+ * - Firestore universal base64 data URIs (data:image/...;base64,...) -> decoded ByteArray for Coil
+ * - Firebase Storage & CDN HTTPS URLs
+ * - Local Android content:// and file:// URIs / raw paths
+ * - Drawable fallbacks
+ */
+fun resolveLookImageData(imageUrl: String, fallbackDrawable: Int): Any {
+    if (imageUrl.startsWith("data:image", ignoreCase = true)) {
+        val commaIdx = imageUrl.indexOf(',')
+        if (commaIdx != -1) {
+            return try {
+                Base64.decode(imageUrl.substring(commaIdx + 1), Base64.DEFAULT)
+            } catch (_: Throwable) {
+                fallbackDrawable
+            }
+        }
+    }
+    return when {
+        imageUrl.startsWith("content:") || imageUrl.startsWith("file:") || imageUrl.startsWith("/") -> {
+            if (imageUrl.startsWith("/")) Uri.fromFile(File(imageUrl)) else Uri.parse(imageUrl)
+        }
+        imageUrl.startsWith("http://") || imageUrl.startsWith("https://") -> imageUrl
+        imageUrl.contains("smoky") -> R.drawable.look_smoky
+        imageUrl.contains("sunset") -> R.drawable.look_sunset_glamour
+        else -> fallbackDrawable
+    }
+}
+
 @Composable
 fun InteractiveLookCard(
     post: LookPost,
@@ -62,17 +92,10 @@ fun InteractiveLookCard(
     }
 
     val photoRequest = remember(post.imageUrl, defaultDrawable) {
-        val modelData: Any = when {
-            post.imageUrl.startsWith("content:") || post.imageUrl.startsWith("file:") || post.imageUrl.startsWith("/") -> {
-                if (post.imageUrl.startsWith("/")) Uri.fromFile(File(post.imageUrl)) else Uri.parse(post.imageUrl)
-            }
-            post.imageUrl.startsWith("http://") || post.imageUrl.startsWith("https://") -> post.imageUrl
-            post.imageUrl.contains("smoky") -> R.drawable.look_smoky
-            post.imageUrl.contains("sunset") -> R.drawable.look_sunset_glamour
-            else -> defaultDrawable
-        }
+        val modelData: Any = resolveLookImageData(post.imageUrl, defaultDrawable)
         ImageRequest.Builder(context)
             .data(modelData)
+            .memoryCacheKey("look_${post.id}_${post.imageUrl.hashCode()}")
             .crossfade(true)
             .error(defaultDrawable)
             .fallback(defaultDrawable)

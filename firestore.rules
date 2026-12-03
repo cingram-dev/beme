@@ -18,10 +18,16 @@ service cloud.firestore {
       allow update, delete: if isOwner(artistId);
     }
 
-    // Editorial Looks & Tagged Posts
+    // Editorial Looks & Tagged Posts (Universal Feed)
     match /looks/{lookId} {
       allow read: if true;
       allow create, update, delete: if true;
+
+      // Comments on Universal Feed Looks
+      match /comments/{commentId} {
+        allow read: if true;
+        allow create, update, delete: if true;
+      }
     }
 
     // Verified Cosmetics Catalog

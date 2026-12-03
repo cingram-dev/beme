@@ -33,6 +33,9 @@ import com.ingram.beme.domain.model.ChatThread
 import com.ingram.beme.domain.model.FeedItem
 import com.ingram.beme.domain.model.LookPost
 import com.ingram.beme.domain.model.ProductTag
+import com.ingram.beme.domain.ranking.ChronologicalUniversalFeedAlgorithm
+import com.ingram.beme.domain.ranking.FeedRankingAlgorithm
+import com.ingram.beme.domain.ranking.FeedViewerContext
 import com.ingram.beme.domain.repository.FakeBeMeRepository
 import com.ingram.beme.ui.components.*
 import com.ingram.beme.ui.screens.AuthScreen
@@ -56,34 +59,24 @@ class MainActivity : ComponentActivity() {
         setContent {
             val scope = rememberCoroutineScope()
             val localFeedItems by repository.getUnifiedFeed().collectAsState(initial = emptyList())
-            val cloudLooks by firestoreFeedService.observeGlobalLooks().collectAsState(initial = emptyList())
+            val realtimeCloudLooksOrNull by firestoreFeedService.observeGlobalLooks().collectAsState(initial = null)
+            val realtimeCloudLooks = realtimeCloudLooksOrNull ?: emptyList()
+            var manualRefreshedLooks by remember { mutableStateOf<List<LookPost>>(emptyList()) }
+            var isRefreshingFeed by remember { mutableStateOf(false) }
             val chatThreads by repository.getChatThreads().collectAsState(initial = emptyList())
             val localUserPosts by repository.getUserPosts().collectAsState(initial = emptyList())
 
-            val feedItems = remember(cloudLooks, localFeedItems) {
-                if (cloudLooks.isEmpty()) {
-                    localFeedItems
-                } else {
-                    val cloudIds = cloudLooks.map { it.id }.toSet()
-                    val lookItems = cloudLooks.map { FeedItem.Look(it) }
-                    val filteredLocal = localFeedItems.filter { item ->
-                        when (item) {
-                            is FeedItem.Look -> !cloudIds.contains(item.post.id)
-                            else -> true
-                        }
-                    }
-                    val combined = mutableListOf<FeedItem>()
-                    lookItems.forEachIndexed { idx, item ->
-                        combined.add(item)
-                        if (idx == 0) {
-                            filteredLocal.firstOrNull { it is FeedItem.Ad }?.let { combined.add(it) }
-                        }
-                    }
-                    filteredLocal.forEach { item ->
-                        if (!combined.contains(item)) combined.add(item)
-                    }
-                    combined
-                }
+            // Pluggable Universal Feed Ranking Algorithm (swap in personalized algorithm later)
+            val feedRankingAlgorithm: FeedRankingAlgorithm = remember { ChronologicalUniversalFeedAlgorithm() }
+
+            // Local viewer interaction states layered onto universal cloud posts
+            val likedLookIds = remember { mutableStateListOf<String>() }
+            val savedLookIds = remember { mutableStateListOf<String>() }
+            val likedCommentIds = remember { mutableStateListOf<String>() }
+
+            // Merge real-time stream + any manual server refresh snapshot
+            val cloudLooks = remember(realtimeCloudLooks, manualRefreshedLooks) {
+                if (realtimeCloudLooks.isNotEmpty()) realtimeCloudLooks else manualRefreshedLooks
             }
 
             var activeSheetLook by remember { mutableStateOf<LookPost?>(null) }
@@ -131,13 +124,60 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            // Universal Feed ranked through FeedRankingAlgorithm (all users see all posts)
+            val feedItems = remember(
+                cloudLooks,
+                localFeedItems,
+                currentUserHandle,
+                isMUAUser,
+                likedLookIds.toList(),
+                savedLookIds.toList()
+            ) {
+                val viewerContext = FeedViewerContext(
+                    viewerHandle = currentUserHandle,
+                    isMUA = isMUAUser
+                )
+                val cloudIds = cloudLooks.map { it.id }.toSet()
+                // Only show local seed/optimistic looks if cloud feed hasn't loaded yet or for freshly published unsynced posts
+                val localLooksToInclude = if (cloudLooks.isEmpty()) {
+                    localFeedItems.filterIsInstance<FeedItem.Look>().map { it.post }
+                } else {
+                    localFeedItems
+                        .filterIsInstance<FeedItem.Look>()
+                        .map { it.post }
+                        .filter { it.id.startsWith("look_") && !cloudIds.contains(it.id) }
+                }
+
+                val allUniversalLooks = (cloudLooks + localLooksToInclude).map { post ->
+                    post.copy(
+                        isLikedByMe = likedLookIds.contains(post.id) || post.isLikedByMe,
+                        isSavedToVanity = savedLookIds.contains(post.id) || post.isSavedToVanity
+                    )
+                }
+
+                val rankedLooks = feedRankingAlgorithm.rank(allUniversalLooks, viewerContext)
+                val ads = localFeedItems.filterIsInstance<FeedItem.Ad>()
+
+                val combined = mutableListOf<FeedItem>()
+                rankedLooks.forEachIndexed { idx, post ->
+                    combined.add(FeedItem.Look(post))
+                    if (idx == 0 && ads.isNotEmpty()) {
+                        combined.add(ads[0])
+                    } else if (idx == 3 && ads.size > 1) {
+                        combined.add(ads[1])
+                    }
+                }
+                combined
+            }
+
             val userPosts = remember(cloudLooks, localUserPosts, currentUserHandle) {
                 val myCloudPosts = cloudLooks.filter {
                     it.artistHandle.equals(currentUserHandle, ignoreCase = true) ||
                     (currentUserHandle.isNotBlank() && it.artistHandle.removePrefix("@").equals(currentUserHandle.removePrefix("@"), ignoreCase = true))
                 }
                 val cloudIds = myCloudPosts.map { it.id }.toSet()
-                myCloudPosts + localUserPosts.filter { !cloudIds.contains(it.id) }
+                (myCloudPosts + localUserPosts.filter { !cloudIds.contains(it.id) })
+                    .sortedByDescending { it.timestampMs }
             }
 
             val profileInitials = remember(currentUserName, currentUserHandle) {
@@ -230,13 +270,14 @@ class MainActivity : ComponentActivity() {
                                             currentTab = BeMeTab.FEED
                                             Toast.makeText(this@MainActivity, "Publishing look to global feed...", Toast.LENGTH_SHORT).show()
 
-                                            // Sync to Firebase Storage & Firestore so all testers see it
+                                            // Sync to Firebase Storage & Firestore so all users see it
                                             try {
                                                 val cloudPost = firestoreFeedService.publishLookToCloud(newPost, imageUri)
                                                 repository.publishLook(cloudPost)
-                                                Toast.makeText(this@MainActivity, "Published to global BeMe feed ✨", Toast.LENGTH_SHORT).show()
+                                                Toast.makeText(this@MainActivity, "Published to universal BeMe feed ✨", Toast.LENGTH_SHORT).show()
                                             } catch (t: Throwable) {
                                                 Log.e("MainActivity", "Failed to sync look to cloud", t)
+                                                Toast.makeText(this@MainActivity, "Cloud sync issue: ${t.localizedMessage ?: "Check connection"}", Toast.LENGTH_LONG).show()
                                             }
                                         }
                                     }
@@ -441,16 +482,21 @@ class MainActivity : ComponentActivity() {
                                                         activeSheetLook = look
                                                     },
                                                     onLikeClicked = { look ->
+                                                        val willLike = !likedLookIds.contains(look.id)
+                                                        if (willLike) likedLookIds.add(look.id) else likedLookIds.remove(look.id)
                                                         scope.launch {
                                                             repository.toggleLikeLook(look.id)
+                                                            firestoreFeedService.toggleLikeInCloud(look.id, willLike)
                                                         }
                                                     },
                                                     onSaveToVanityClicked = { look ->
+                                                        val willSave = !savedLookIds.contains(look.id)
+                                                        if (willSave) savedLookIds.add(look.id) else savedLookIds.remove(look.id)
                                                         scope.launch {
                                                             repository.toggleSaveToVanity(look.id)
                                                             Toast.makeText(
                                                                 this@MainActivity,
-                                                                if (look.isSavedToVanity) "Removed from Vanity" else "Saved to Vanity Shelf",
+                                                                if (!willSave) "Removed from Vanity" else "Saved to Vanity Shelf",
                                                                 Toast.LENGTH_SHORT
                                                             ).show()
                                                         }
@@ -468,6 +514,17 @@ class MainActivity : ComponentActivity() {
                                                             ).show()
                                                         }
                                                     },
+                                                    isRefreshing = isRefreshingFeed,
+                                                    onRefresh = {
+                                                        scope.launch {
+                                                            isRefreshingFeed = true
+                                                            val fresh = firestoreFeedService.fetchGlobalLooksFromServer()
+                                                            if (fresh.isNotEmpty()) {
+                                                                manualRefreshedLooks = fresh
+                                                            }
+                                                            isRefreshingFeed = false
+                                                        }
+                                                    },
                                                     modifier = Modifier.fillMaxSize()
                                                 )
                                             }
@@ -481,16 +538,21 @@ class MainActivity : ComponentActivity() {
                                                         activeSheetLook = look
                                                     },
                                                     onLikeClicked = { look ->
+                                                        val willLike = !likedLookIds.contains(look.id)
+                                                        if (willLike) likedLookIds.add(look.id) else likedLookIds.remove(look.id)
                                                         scope.launch {
                                                             repository.toggleLikeLook(look.id)
+                                                            firestoreFeedService.toggleLikeInCloud(look.id, willLike)
                                                         }
                                                     },
                                                     onSaveToVanityClicked = { look ->
+                                                        val willSave = !savedLookIds.contains(look.id)
+                                                        if (willSave) savedLookIds.add(look.id) else savedLookIds.remove(look.id)
                                                         scope.launch {
                                                             repository.toggleSaveToVanity(look.id)
                                                             Toast.makeText(
                                                                 this@MainActivity,
-                                                                if (look.isSavedToVanity) "Removed from Vanity" else "Saved to Vanity Shelf",
+                                                                if (!willSave) "Removed from Vanity" else "Saved to Vanity Shelf",
                                                                 Toast.LENGTH_SHORT
                                                             ).show()
                                                         }
@@ -523,25 +585,44 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Modal Bottom Sheet: Comments Section (Sorted by Likes)
+                // Modal Bottom Sheet: Comments Section (Universal Cloud + Local, Sorted by Likes)
                 activeCommentsLook?.let { look ->
-                    val comments by repository.getCommentsForLook(look.id).collectAsState(initial = emptyList())
+                    val localComments by repository.getCommentsForLook(look.id).collectAsState(initial = emptyList())
+                    val cloudComments by firestoreFeedService.observeCommentsForLook(look.id).collectAsState(initial = emptyList())
+                    val mergedComments = remember(cloudComments, localComments, likedCommentIds.toList()) {
+                        val cloudIds = cloudComments.map { it.id }.toSet()
+                        (cloudComments + localComments.filterNot { cloudIds.contains(it.id) })
+                            .map { c -> c.copy(isLikedByMe = likedCommentIds.contains(c.id) || c.isLikedByMe) }
+                            .sortedByDescending { it.likesCount }
+                    }
                     CommentsBottomSheet(
                         look = look,
-                        comments = comments,
+                        comments = mergedComments,
                         onDismiss = { activeCommentsLook = null },
                         onLikeComment = { commentId ->
+                            val willLike = !likedCommentIds.contains(commentId)
+                            if (willLike) likedCommentIds.add(commentId) else likedCommentIds.remove(commentId)
                             scope.launch {
                                 repository.toggleCommentLike(commentId)
+                                firestoreFeedService.toggleCommentLikeInCloud(look.id, commentId, willLike)
                             }
                         },
                         onAddComment = { text ->
+                            val authorName = currentUserName.ifBlank { "BeMe Member" }
+                            val authorHandle = currentUserHandle.ifBlank { "@member" }
                             scope.launch {
                                 repository.addComment(
                                     lookId = look.id,
                                     content = text,
-                                    authorName = currentUserName.ifBlank { "BeMe Member" },
-                                    authorHandle = currentUserHandle.ifBlank { "@member" },
+                                    authorName = authorName,
+                                    authorHandle = authorHandle,
+                                    isMUA = isMUAUser
+                                )
+                                firestoreFeedService.addCommentToCloud(
+                                    lookId = look.id,
+                                    content = text,
+                                    authorName = authorName,
+                                    authorHandle = authorHandle,
                                     isMUA = isMUAUser
                                 )
                                 Toast.makeText(this@MainActivity, "Comment published ✨", Toast.LENGTH_SHORT).show()

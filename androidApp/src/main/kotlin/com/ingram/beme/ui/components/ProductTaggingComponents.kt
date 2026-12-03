@@ -513,15 +513,7 @@ fun ManageLookTagsDialog(
     var pendingTapPercentY by remember { mutableFloatStateOf(0.5f) }
 
     val defaultDrawable = if (post.id.contains("smoky")) R.drawable.look_smoky else R.drawable.look_sunset_glamour
-    val photoModel: Any = when {
-        post.imageUrl.startsWith("content:") || post.imageUrl.startsWith("file:") || post.imageUrl.startsWith("/") -> {
-            if (post.imageUrl.startsWith("/")) Uri.fromFile(File(post.imageUrl)) else Uri.parse(post.imageUrl)
-        }
-        post.imageUrl.startsWith("http://") || post.imageUrl.startsWith("https://") -> post.imageUrl
-        post.imageUrl.contains("smoky") -> R.drawable.look_smoky
-        post.imageUrl.contains("sunset") -> R.drawable.look_sunset_glamour
-        else -> defaultDrawable
-    }
+    val photoModel: Any = resolveLookImageData(post.imageUrl, defaultDrawable)
 
     Dialog(
         onDismissRequest = onDismiss,

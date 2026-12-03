@@ -71,7 +71,7 @@ class FakeBeMeRepository : BeMeRepository {
         title = "Sunset Glamour Look",
         caption = "Golden hour radiance meets sharp editorial warmth ✨ Recreated this Parisian sunset glow using my top curated holy grails. What do you think of this bronze cut-crease? #BeMeBeauty #EditorialGlam #SunsetLook #CleanLuxury",
         imageUrl = "https://beme-782f8.web.app/assets/phone-screenshot-1.png",
-        timestampMs = System.currentTimeMillis() - (2 * 3600 * 1000),
+        timestampMs = 1700000002000L,
         likesCount = 14200,
         commentsCount = 4,
         bookmarksCount = 3120,
@@ -91,7 +91,7 @@ class FakeBeMeRepository : BeMeRepository {
         title = "Midnight Shimmer Smoky Eye",
         caption = "Couture drama reimagined. Deep espresso pigments layered with ultra-fine celestial glitter. Radiate power.",
         imageUrl = "https://beme-782f8.web.app/assets/phone-screenshot-3.png",
-        timestampMs = System.currentTimeMillis() - (5 * 3600 * 1000),
+        timestampMs = 1700000001000L,
         likesCount = 28400,
         commentsCount = 2,
         bookmarksCount = 8400,
@@ -400,8 +400,8 @@ class FakeBeMeRepository : BeMeRepository {
     }
 
     override suspend fun publishLook(post: LookPost) {
-        feedState.value = listOf(post) + feedState.value
-        userPostsState.value = listOf(post) + userPostsState.value
+        feedState.value = listOf(post) + feedState.value.filterNot { it.id == post.id }
+        userPostsState.value = listOf(post) + userPostsState.value.filterNot { it.id == post.id }
     }
 
     override suspend fun trackAdClick(adId: String, destinationUrl: String) {
