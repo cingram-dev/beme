@@ -1,5 +1,6 @@
 package com.ingram.beme.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -54,9 +55,9 @@ fun TutorialScreen(
             ),
             TutorialStep(
                 badge = "STEP 2 OF 5",
-                title = "Haute Editorial Feed",
+                title = "Curated Beauty Feed",
                 headline = "Discover High-Fashion Artistry",
-                description = "Immerse yourself in a curated feed of haute couture beauty creations from verified makeup artists across the globe.",
+                description = "Immerse yourself in a curated feed of beauty creations from verified makeup artists and creators across the globe.",
                 iconEmoji = "✨",
                 drawableRes = R.drawable.look_sunset_glamour
             ),
@@ -94,6 +95,12 @@ fun TutorialScreen(
     val scope = rememberCoroutineScope()
     val currentStep = steps[pagerState.currentPage]
     val isLastStep = pagerState.currentPage == steps.size - 1
+
+    BackHandler(enabled = pagerState.currentPage > 0) {
+        scope.launch {
+            pagerState.animateScrollToPage(pagerState.currentPage - 1)
+        }
+    }
 
     Surface(
         modifier = modifier.fillMaxSize(),
@@ -288,7 +295,7 @@ fun TutorialScreen(
                                     }
                                     Spacer(modifier = Modifier.height(3.dp))
                                     Text(
-                                        text = "Showcase your editorial portfolio, tag formulations, and receive client bookings.",
+                                        text = "Showcase your portfolio, tag products, and receive client bookings.",
                                         color = TextSecondary,
                                         fontSize = 12.sp,
                                         lineHeight = 16.sp

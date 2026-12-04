@@ -24,13 +24,46 @@ interface FeedRankingAlgorithm {
 }
 
 /**
- * Default Universal Feed algorithm: deduplicates all global posts and orders newest-first
- * so every user immediately sees posts from all other users in real time.
+ * Universal Feed algorithm: deduplicates all global posts and orders newest-first,
+ * prioritizing posts from creators the viewer follows while still surfacing universal discovery.
  */
 class ChronologicalUniversalFeedAlgorithm : FeedRankingAlgorithm {
     override fun rank(posts: List<LookPost>, viewer: FeedViewerContext): List<LookPost> {
+        val followedNormalized = viewer.followedHandles
+            .map { it.trim().removePrefix("@").lowercase() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+
         return posts
             .distinctBy { it.id }
+            .sortedWith(
+                compareByDescending<LookPost> { post ->
+                    val authorNorm = post.artistHandle.trim().removePrefix("@").lowercase()
+                    val isFollowed = followedNormalized.contains(authorNorm)
+                    // Give followed creators a recency boost (e.g. +24h priority window) so their posts pop up at the top
+                    if (isFollowed) post.timestampMs + 86_400_000L else post.timestampMs
+                }.thenByDescending { it.timestampMs }
+            )
+    }
+}
+
+/**
+ * Following-only Feed algorithm: shows posts strictly from users the viewer follows, newest first.
+ */
+class FollowingFeedAlgorithm : FeedRankingAlgorithm {
+    override fun rank(posts: List<LookPost>, viewer: FeedViewerContext): List<LookPost> {
+        val followedNormalized = viewer.followedHandles
+            .map { it.trim().removePrefix("@").lowercase() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+
+        if (followedNormalized.isEmpty()) return emptyList()
+
+        return posts
+            .distinctBy { it.id }
+            .filter { post ->
+                followedNormalized.contains(post.artistHandle.trim().removePrefix("@").lowercase())
+            }
             .sortedByDescending { it.timestampMs }
     }
 }

@@ -1,5 +1,6 @@
 package com.ingram.beme.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -47,6 +48,8 @@ fun MessageThreadView(
     var inputText by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+
+    BackHandler { onBack() }
 
     // Automatically scroll to bottom on new message
     LaunchedEffect(thread.messages.size) {

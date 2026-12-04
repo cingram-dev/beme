@@ -358,7 +358,7 @@ fun AuthScreen(
 
             // Legal notice
             Text(
-                text = "By creating an account, you agree to the BeMe Terms of Service and Privacy Policy. All featured looks are verified editorial creations.",
+                text = "By creating an account, you agree to the BeMe Terms of Service and Privacy Policy.",
                 color = TextMuted,
                 fontSize = 11.sp,
                 textAlign = TextAlign.Center,

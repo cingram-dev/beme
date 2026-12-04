@@ -446,7 +446,7 @@ fun CreateProductTagDialog(
                         onValueChange = { techniqueNote = it },
                         singleLine = true,
                         label = { Text("Artistry Note (Optional)", color = TextMuted) },
-                        placeholder = { Text("e.g. Blended on high temples for editorial lift", color = TextMuted.copy(alpha = 0.5f)) },
+                        placeholder = { Text("e.g. Blended on high temples for a sculpted lift", color = TextMuted.copy(alpha = 0.5f)) },
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = TextPrimary,
                             unfocusedTextColor = TextPrimary,
@@ -464,7 +464,7 @@ fun CreateProductTagDialog(
                 onClick = {
                     val resolvedBrand = brand.trim().ifBlank { "Luxury Brand" }
                     val resolvedProduct = productName.trim().ifBlank { "Couture Formulation" }
-                    val resolvedShade = shadeName.trim().ifBlank { "Editorial Finish" }
+                    val resolvedShade = shadeName.trim().ifBlank { "Signature Finish" }
                     val price = retailPriceText.toDoubleOrNull() ?: 32.0
                     val finalUrl = affiliateUrl.trim().ifBlank { "https://sephora.com" }
 

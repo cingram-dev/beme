@@ -153,7 +153,7 @@ fun CommentsBottomSheet(
                     onValueChange = { newCommentText = it },
                     placeholder = {
                         Text(
-                            text = "Add an editorial comment...",
+                            text = "Comment",
                             color = TextMuted,
                             fontSize = 13.sp
                         )
@@ -235,7 +235,7 @@ private fun CommentRow(
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = comment.authorHandle,
+                    text = comment.authorHandle.removePrefix("@"),
                     color = TextPrimary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold

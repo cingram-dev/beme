@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -36,12 +37,15 @@ import com.ingram.beme.domain.model.ProductTag
 import com.ingram.beme.domain.ranking.ChronologicalUniversalFeedAlgorithm
 import com.ingram.beme.domain.ranking.FeedRankingAlgorithm
 import com.ingram.beme.domain.ranking.FeedViewerContext
+import com.ingram.beme.domain.ranking.FollowingFeedAlgorithm
 import com.ingram.beme.domain.repository.FakeBeMeRepository
 import com.ingram.beme.ui.components.*
 import com.ingram.beme.ui.screens.AuthScreen
 import com.ingram.beme.ui.screens.TutorialScreen
 import com.ingram.beme.ui.theme.*
 import kotlinx.coroutines.launch
+
+private enum class FeedMode { FOR_YOU, FOLLOWING }
 
 class MainActivity : ComponentActivity() {
 
@@ -66,8 +70,13 @@ class MainActivity : ComponentActivity() {
             val chatThreads by repository.getChatThreads().collectAsState(initial = emptyList())
             val localUserPosts by repository.getUserPosts().collectAsState(initial = emptyList())
 
-            // Pluggable Universal Feed Ranking Algorithm (swap in personalized algorithm later)
+            // Pluggable Feed Ranking Algorithms (Universal "For You" + "Following")
             val feedRankingAlgorithm: FeedRankingAlgorithm = remember { ChronologicalUniversalFeedAlgorithm() }
+            val followingFeedAlgorithm: FeedRankingAlgorithm = remember { FollowingFeedAlgorithm() }
+
+            // Real-time cloud follow graph + optimistic local follow overrides
+            val cloudFollowEdges by firestoreFeedService.observeAllFollows().collectAsState(initial = emptyList())
+            val localFollowOverrides = remember { mutableStateMapOf<String, Boolean>() }
 
             // Local viewer interaction states layered onto universal cloud posts
             val likedLookIds = remember { mutableStateListOf<String>() }
@@ -84,7 +93,9 @@ class MainActivity : ComponentActivity() {
             var activeChatThread by remember { mutableStateOf<ChatThread?>(null) }
             var selectedProductTag by remember { mutableStateOf<ProductTag?>(null) }
             var isProfileOpen by remember { mutableStateOf(false) }
+            var viewingCreatorHandle by remember { mutableStateOf<String?>(null) }
             var isCreatingPost by remember { mutableStateOf(false) }
+            var feedMode by remember { mutableStateOf(FeedMode.FOR_YOU) }
 
             val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
             val commentsSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -107,19 +118,121 @@ class MainActivity : ComponentActivity() {
             // Authentication & Tutorial Gate State (Persistent across app restarts)
             var isLoggedIn by remember { mutableStateOf(sessionManager.isLoggedIn) }
             var currentUserName by remember { mutableStateOf(sessionManager.userName) }
-            var currentUserHandle by remember { mutableStateOf(sessionManager.userHandle) }
+            var currentUserHandle by remember { mutableStateOf(sessionManager.userHandle.removePrefix("@")) }
             var currentUserEmail by remember { mutableStateOf(sessionManager.userEmail) }
             var isMUAUser by remember { mutableStateOf(sessionManager.isMUA) }
             var hasCompletedTutorial by remember { mutableStateOf(sessionManager.hasCompletedTutorial) }
             var currentTab by remember { mutableStateOf(BeMeTab.FEED) }
+            val tabBackStack = remember { mutableStateListOf<BeMeTab>() }
 
-            // Dynamically synchronize repository with authenticated user
+            val myHandleLower = remember(currentUserHandle) {
+                currentUserHandle.trim().removePrefix("@").lowercase()
+            }
+
+            // Compute live followed handles & follower/following counts from Firestore + optimistic overrides
+            val effectiveFollowEdges = remember(cloudFollowEdges, localFollowOverrides.toMap(), myHandleLower) {
+                val edgeSet = cloudFollowEdges.toMutableSet()
+                if (myHandleLower.isNotBlank()) {
+                    localFollowOverrides.forEach { (targetLower, shouldFollow) ->
+                        val pair = myHandleLower to targetLower
+                        if (shouldFollow) edgeSet.add(pair) else edgeSet.remove(pair)
+                    }
+                }
+                edgeSet.toList()
+            }
+
+            val followedHandles = remember(effectiveFollowEdges, myHandleLower) {
+                if (myHandleLower.isBlank()) emptySet()
+                else effectiveFollowEdges.filter { it.first == myHandleLower }.map { it.second }.toSet()
+            }
+
+            val myFollowersCount = remember(effectiveFollowEdges, myHandleLower) {
+                if (myHandleLower.isBlank()) 0
+                else effectiveFollowEdges.count { it.second == myHandleLower }
+            }
+
+            val myFollowingCount = remember(followedHandles) { followedHandles.size }
+
+            val handleFollowToggle: (String, Boolean) -> Unit = { targetHandle, willFollow ->
+                val targetClean = targetHandle.trim().removePrefix("@")
+                val targetLower = targetClean.lowercase()
+                if (myHandleLower.isNotBlank() && targetLower.isNotBlank() && targetLower != myHandleLower) {
+                    localFollowOverrides[targetLower] = willFollow
+                    scope.launch {
+                        firestoreFeedService.toggleFollowInCloud(
+                            followerHandle = currentUserHandle,
+                            targetHandle = targetClean,
+                            follow = willFollow
+                        )
+                    }
+                    Toast.makeText(
+                        this@MainActivity,
+                        if (willFollow) "Following $targetClean" else "Unfollowed $targetClean",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+
+            val navigateToTab: (BeMeTab) -> Unit = { tab ->
+                isProfileOpen = false
+                viewingCreatorHandle = null
+                if (tab != currentTab) {
+                    tabBackStack.add(currentTab)
+                    if (tabBackStack.size > 20) {
+                        tabBackStack.removeAt(0)
+                    }
+                    currentTab = tab
+                }
+            }
+
+            // Root in-app navigation BackHandler: unwinds overlays, profile, and tab history
+            // before allowing Android to exit the app at the exhausted root stack.
+            val hasBackStack = isLoggedIn && hasCompletedTutorial && (
+                selectedProductTag != null ||
+                    activeSheetLook != null ||
+                    activeCommentsLook != null ||
+                    activeChatThread != null ||
+                    isCreatingPost ||
+                    viewingCreatorHandle != null ||
+                    isProfileOpen ||
+                    tabBackStack.isNotEmpty() ||
+                    (currentTab == BeMeTab.FEED && feedMode == FeedMode.FOLLOWING) ||
+                    currentTab != BeMeTab.FEED
+                )
+
+            BackHandler(enabled = hasBackStack) {
+                when {
+                    selectedProductTag != null -> selectedProductTag = null
+                    activeSheetLook != null -> activeSheetLook = null
+                    activeCommentsLook != null -> activeCommentsLook = null
+                    activeChatThread != null -> activeChatThread = null
+                    isCreatingPost -> isCreatingPost = false
+                    viewingCreatorHandle != null -> viewingCreatorHandle = null
+                    isProfileOpen -> isProfileOpen = false
+                    tabBackStack.isNotEmpty() -> {
+                        currentTab = tabBackStack.removeAt(tabBackStack.lastIndex)
+                    }
+                    currentTab == BeMeTab.FEED && feedMode == FeedMode.FOLLOWING -> {
+                        feedMode = FeedMode.FOR_YOU
+                    }
+                    currentTab != BeMeTab.FEED -> {
+                        currentTab = BeMeTab.FEED
+                    }
+                }
+            }
+
+            // Dynamically synchronize repository and cloud username registry with authenticated user
             LaunchedEffect(isLoggedIn, currentUserName, currentUserHandle, isMUAUser) {
                 if (isLoggedIn && currentUserHandle.isNotBlank()) {
                     repository.setCurrentUser(
                         name = currentUserName,
                         handle = currentUserHandle,
                         isMUA = isMUAUser
+                    )
+                    firestoreFeedService.ensureUsernameRegistered(
+                        userId = sessionManager.userId,
+                        username = currentUserHandle,
+                        displayName = currentUserName
                     )
                 }
             }
@@ -131,21 +244,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // Universal Feed ranked through FeedRankingAlgorithm (all users see all posts)
-            val feedItems = remember(
+            // Universal Feed + Following Feed ranked through FeedRankingAlgorithm
+            val allUniversalLooks = remember(
                 cloudLooks,
                 localFeedItems,
-                currentUserHandle,
-                isMUAUser,
                 likedLookIds.toList(),
                 savedLookIds.toList()
             ) {
-                val viewerContext = FeedViewerContext(
-                    viewerHandle = currentUserHandle,
-                    isMUA = isMUAUser
-                )
                 val cloudIds = cloudLooks.map { it.id }.toSet()
-                // Only show local seed/optimistic looks if cloud feed hasn't loaded yet or for freshly published unsynced posts
                 val localLooksToInclude = if (cloudLooks.isEmpty()) {
                     localFeedItems.filterIsInstance<FeedItem.Look>().map { it.post }
                 } else {
@@ -155,15 +261,36 @@ class MainActivity : ComponentActivity() {
                         .filter { it.id.startsWith("look_") && !cloudIds.contains(it.id) }
                 }
 
-                val allUniversalLooks = (cloudLooks + localLooksToInclude).map { post ->
+                (cloudLooks + localLooksToInclude).map { post ->
                     post.copy(
                         isLikedByMe = likedLookIds.contains(post.id) || post.isLikedByMe,
                         isSavedToVanity = savedLookIds.contains(post.id) || post.isSavedToVanity
                     )
                 }
+            }
 
-                val rankedLooks = feedRankingAlgorithm.rank(allUniversalLooks, viewerContext)
-                val ads = localFeedItems.filterIsInstance<FeedItem.Ad>()
+            val feedItems = remember(
+                allUniversalLooks,
+                localFeedItems,
+                currentUserHandle,
+                isMUAUser,
+                followedHandles,
+                feedMode
+            ) {
+                val viewerContext = FeedViewerContext(
+                    viewerHandle = currentUserHandle,
+                    isMUA = isMUAUser,
+                    followedHandles = followedHandles
+                )
+                val rankedLooks = when (feedMode) {
+                    FeedMode.FOR_YOU -> feedRankingAlgorithm.rank(allUniversalLooks, viewerContext)
+                    FeedMode.FOLLOWING -> followingFeedAlgorithm.rank(allUniversalLooks, viewerContext)
+                }
+                val ads = if (feedMode == FeedMode.FOR_YOU) {
+                    localFeedItems.filterIsInstance<FeedItem.Ad>()
+                } else {
+                    emptyList()
+                }
 
                 val combined = mutableListOf<FeedItem>()
                 rankedLooks.forEachIndexed { idx, post ->
@@ -207,20 +334,21 @@ class MainActivity : ComponentActivity() {
                         !loggedIn -> {
                             AuthScreen(
                                 onAuthSuccess = { name, userHandle, email ->
+                                    val cleanHandle = userHandle.trim().removePrefix("@")
                                     sessionManager.saveSession(
                                         name = name,
-                                        handle = userHandle,
+                                        handle = cleanHandle,
                                         email = email,
                                         isMUA = false
                                     )
                                     currentUserName = name
-                                    currentUserHandle = userHandle
+                                    currentUserHandle = cleanHandle
                                     currentUserEmail = email
                                     isMUAUser = false
                                     isLoggedIn = true
                                     Toast.makeText(
                                         this@MainActivity,
-                                        "Welcome to BeMe, ${name.ifBlank { userHandle }}!",
+                                        "Welcome to BeMe, ${name.ifBlank { cleanHandle }}!",
                                         Toast.LENGTH_SHORT
                                     ).show()
                                 }
@@ -252,10 +380,11 @@ class MainActivity : ComponentActivity() {
                                     onDismiss = { isCreatingPost = false },
                                     onPublish = { newTitle, newCaption, newLocation, imageUri, aspectRatio, tags ->
                                         scope.launch {
+                                            val cleanHandle = currentUserHandle.trim().removePrefix("@").ifBlank { "creator" }
                                             val newPost = LookPost(
                                                 id = "look_${System.currentTimeMillis()}",
-                                                artistId = "artist-${currentUserHandle.removePrefix("@")}",
-                                                artistHandle = currentUserHandle.ifBlank { "@creator" },
+                                                artistId = "artist-$cleanHandle",
+                                                artistHandle = cleanHandle,
                                                 artistName = currentUserName.ifBlank { "BeMe Creator" },
                                                 artistAvatarUrl = "https://beme-782f8.web.app/assets/app-icon.png",
                                                 isVerifiedMUA = isMUAUser,
@@ -274,6 +403,8 @@ class MainActivity : ComponentActivity() {
                                             repository.publishLook(newPost)
                                             isCreatingPost = false
                                             isProfileOpen = false
+                                            viewingCreatorHandle = null
+                                            feedMode = FeedMode.FOR_YOU
                                             currentTab = BeMeTab.FEED
                                             Toast.makeText(this@MainActivity, "Publishing look to global feed...", Toast.LENGTH_SHORT).show()
 
@@ -310,7 +441,7 @@ class MainActivity : ComponentActivity() {
                             } else {
                                 Scaffold(
                                     topBar = {
-                                        // Editorial Header with Safe Area Insets Padding
+                                        // Top Header with Safe Area Insets Padding
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -321,9 +452,15 @@ class MainActivity : ComponentActivity() {
                                             horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
                                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                                if (isProfileOpen) {
+                                                if (isProfileOpen || viewingCreatorHandle != null) {
                                                     IconButton(
-                                                        onClick = { isProfileOpen = false },
+                                                        onClick = {
+                                                            if (viewingCreatorHandle != null) {
+                                                                viewingCreatorHandle = null
+                                                            } else {
+                                                                isProfileOpen = false
+                                                            }
+                                                        },
                                                         modifier = Modifier.size(36.dp)
                                                     ) {
                                                         Icon(
@@ -344,8 +481,9 @@ class MainActivity : ComponentActivity() {
                                                         letterSpacing = 1.sp
                                                     )
                                                     val subtitle = when {
+                                                        viewingCreatorHandle != null -> "CREATOR PROFILE"
                                                         isProfileOpen -> if (isMUAUser) "ARTIST PORTFOLIO" else "MEMBER PROFILE"
-                                                        currentTab == BeMeTab.FEED -> "" // REMOVED "HAUTE BEAUTY FEED"
+                                                        currentTab == BeMeTab.FEED -> ""
                                                         currentTab == BeMeTab.EXPLORE -> "EXPLORE & DISCOVER"
                                                         currentTab == BeMeTab.VANITY -> "MY VANITY SHELF"
                                                         currentTab == BeMeTab.INBOX -> if (isMUAUser) "CLIENT CONSULTATIONS" else "BEAUTY CONCIERGE"
@@ -392,14 +530,17 @@ class MainActivity : ComponentActivity() {
 
                                                 Spacer(modifier = Modifier.width(10.dp))
 
-                                                // Profile Circle Icon in Top Right (replacing verified badge)
+                                                // Profile Circle Icon in Top Right
                                                 Box(
                                                     modifier = Modifier
                                                         .size(40.dp)
                                                         .clip(CircleShape)
                                                         .background(if (isProfileOpen) ChampagneGold else SurfaceLow)
                                                         .border(1.5.dp, ChampagneGold, CircleShape)
-                                                        .clickable { isProfileOpen = !isProfileOpen },
+                                                        .clickable {
+                                                            viewingCreatorHandle = null
+                                                            isProfileOpen = !isProfileOpen
+                                                        },
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     Text(
@@ -413,12 +554,10 @@ class MainActivity : ComponentActivity() {
                                         }
                                     },
                                     bottomBar = {
-                                        if (!isProfileOpen) {
+                                        if (!isProfileOpen && viewingCreatorHandle == null) {
                                             BeMeBottomBar(
                                                 currentTab = currentTab,
-                                                onTabSelected = { tab ->
-                                                    currentTab = tab
-                                                }
+                                                onTabSelected = navigateToTab
                                             )
                                         }
                                     },
@@ -429,15 +568,104 @@ class MainActivity : ComponentActivity() {
                                             .fillMaxSize()
                                             .padding(innerPadding)
                                     ) {
-                                    if (isProfileOpen) {
+                                    if (viewingCreatorHandle != null) {
+                                        val targetClean = viewingCreatorHandle!!.trim().removePrefix("@")
+                                        val targetLower = targetClean.lowercase()
+                                        val creatorPosts = remember(allUniversalLooks, targetLower) {
+                                            allUniversalLooks
+                                                .filter { it.artistHandle.trim().removePrefix("@").lowercase() == targetLower }
+                                                .sortedByDescending { it.timestampMs }
+                                        }
+                                        val creatorSample = creatorPosts.firstOrNull()
+                                        val creatorFollowers = remember(effectiveFollowEdges, targetLower) {
+                                            effectiveFollowEdges.count { it.second == targetLower }
+                                        }
+                                        val creatorFollowing = remember(effectiveFollowEdges, targetLower) {
+                                            effectiveFollowEdges.count { it.first == targetLower }
+                                        }
+                                        val isFollowingCreator = followedHandles.contains(targetLower)
+                                        val isOwnCreatorProfile = myHandleLower.isNotBlank() && myHandleLower == targetLower
+
+                                        CreatorProfileContent(
+                                            creatorHandle = creatorSample?.artistHandle?.removePrefix("@") ?: targetClean,
+                                            creatorName = creatorSample?.artistName ?: targetClean,
+                                            isVerifiedMUA = creatorSample?.isVerifiedMUA ?: false,
+                                            creatorPosts = creatorPosts,
+                                            followersCount = creatorFollowers,
+                                            followingCount = creatorFollowing,
+                                            isFollowing = isFollowingCreator,
+                                            isOwnProfile = isOwnCreatorProfile,
+                                            onFollowToggle = { handleFollowToggle(targetClean, !isFollowingCreator) },
+                                            onTagClicked = { tag -> selectedProductTag = tag },
+                                            onViewAllTags = { look -> activeSheetLook = look },
+                                            onLikeClicked = { look ->
+                                                val willLike = !likedLookIds.contains(look.id)
+                                                if (willLike) likedLookIds.add(look.id) else likedLookIds.remove(look.id)
+                                                scope.launch {
+                                                    repository.toggleLikeLook(look.id)
+                                                    firestoreFeedService.toggleLikeInCloud(look.id, willLike)
+                                                }
+                                            },
+                                            onSaveToVanityClicked = { look ->
+                                                val willSave = !savedLookIds.contains(look.id)
+                                                if (willSave) savedLookIds.add(look.id) else savedLookIds.remove(look.id)
+                                                scope.launch {
+                                                    repository.toggleSaveToVanity(look.id)
+                                                    Toast.makeText(
+                                                        this@MainActivity,
+                                                        if (!willSave) "Removed from Vanity" else "Saved to Vanity Shelf",
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
+                                            },
+                                            onCommentsClicked = { look -> activeCommentsLook = look }
+                                        )
+                                    } else if (isProfileOpen) {
                                         ProfileTabContent(
                                             name = currentUserName.ifBlank { currentUserHandle.removePrefix("@").ifBlank { "BeMe Member" } },
-                                            handle = currentUserHandle.ifBlank { "@BeMeMember" },
+                                            handle = currentUserHandle.removePrefix("@").ifBlank { "BeMeMember" },
                                             email = currentUserEmail,
                                             isMUA = isMUAUser,
                                             userPosts = userPosts,
-                                            followersCount = repository.getUserFollowersCount(),
-                                            likesCount = repository.getUserTotalLikes(),
+                                            followersCount = myFollowersCount,
+                                            followingCount = myFollowingCount,
+                                            likesCount = userPosts.sumOf { it.likesCount },
+                                            onCheckUsernameAvailable = { candidate ->
+                                                firestoreFeedService.checkUsernameAvailable(
+                                                    candidateUsername = candidate,
+                                                    currentUserId = sessionManager.userId,
+                                                    currentUsername = currentUserHandle,
+                                                    knownLooks = allUniversalLooks
+                                                )
+                                            },
+                                            onUpdateProfileName = { newDisplayName, newUsername ->
+                                                val result = firestoreFeedService.updateUsernameInCloud(
+                                                    userId = sessionManager.userId,
+                                                    oldUsername = currentUserHandle,
+                                                    newUsername = newUsername,
+                                                    newDisplayName = newDisplayName,
+                                                    knownLooks = allUniversalLooks
+                                                )
+                                                if (result.success) {
+                                                    sessionManager.userName = result.newDisplayName
+                                                    sessionManager.userHandle = result.newUsername
+                                                    currentUserName = result.newDisplayName
+                                                    currentUserHandle = result.newUsername
+                                                    repository.setCurrentUser(
+                                                        name = result.newDisplayName,
+                                                        handle = result.newUsername,
+                                                        isMUA = isMUAUser
+                                                    )
+                                                    Toast.makeText(
+                                                        this@MainActivity,
+                                                        "Updated name to ${result.newUsername} ✨",
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                    true to null
+                                                } else {
+                                                    false to (result.errorMessage ?: "Username is not available")
+                                                }
+                                            },
                                             onEditPost = { postId, newTitle, newCaption, newLocation, newTags ->
                                                 scope.launch {
                                                     repository.updateUserPost(postId, newTitle, newCaption, newLocation)
@@ -469,6 +697,9 @@ class MainActivity : ComponentActivity() {
                                                 isMUAUser = false
                                                 hasCompletedTutorial = false
                                                 isProfileOpen = false
+                                                viewingCreatorHandle = null
+                                                tabBackStack.clear()
+                                                localFollowOverrides.clear()
                                                 repository.setCurrentUser("", "", false)
                                                 Toast.makeText(
                                                     this@MainActivity,
@@ -480,64 +711,126 @@ class MainActivity : ComponentActivity() {
                                     } else {
                                         when (currentTab) {
                                             BeMeTab.FEED -> {
-                                                EditorialFeedList(
-                                                    feedItems = feedItems,
-                                                    onTagClicked = { tag ->
-                                                        selectedProductTag = tag
-                                                    },
-                                                    onViewAllTags = { look ->
-                                                        activeSheetLook = look
-                                                    },
-                                                    onLikeClicked = { look ->
-                                                        val willLike = !likedLookIds.contains(look.id)
-                                                        if (willLike) likedLookIds.add(look.id) else likedLookIds.remove(look.id)
-                                                        scope.launch {
-                                                            repository.toggleLikeLook(look.id)
-                                                            firestoreFeedService.toggleLikeInCloud(look.id, willLike)
+                                                Column(modifier = Modifier.fillMaxSize()) {
+                                                    // For You / Following Feed Mode Bar
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .background(NeutralAlabaster)
+                                                            .padding(horizontal = 20.dp, vertical = 6.dp),
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Surface(
+                                                            shape = RoundedCornerShape(9999.dp),
+                                                            color = if (feedMode == FeedMode.FOR_YOU) ChampagneGold else SurfaceLow,
+                                                            border = if (feedMode == FeedMode.FOR_YOU) null else BorderStroke(1.dp, BorderSubtle),
+                                                            modifier = Modifier
+                                                                .clip(RoundedCornerShape(9999.dp))
+                                                                .clickable { feedMode = FeedMode.FOR_YOU }
+                                                        ) {
+                                                            Text(
+                                                                text = "For You",
+                                                                color = if (feedMode == FeedMode.FOR_YOU) Color.White else TextSecondary,
+                                                                fontSize = 12.sp,
+                                                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp)
+                                                            )
                                                         }
-                                                    },
-                                                    onSaveToVanityClicked = { look ->
-                                                        val willSave = !savedLookIds.contains(look.id)
-                                                        if (willSave) savedLookIds.add(look.id) else savedLookIds.remove(look.id)
-                                                        scope.launch {
-                                                            repository.toggleSaveToVanity(look.id)
-                                                            Toast.makeText(
-                                                                this@MainActivity,
-                                                                if (!willSave) "Removed from Vanity" else "Saved to Vanity Shelf",
-                                                                Toast.LENGTH_SHORT
-                                                            ).show()
+
+                                                        Surface(
+                                                            shape = RoundedCornerShape(9999.dp),
+                                                            color = if (feedMode == FeedMode.FOLLOWING) ChampagneGold else SurfaceLow,
+                                                            border = if (feedMode == FeedMode.FOLLOWING) null else BorderStroke(1.dp, BorderSubtle),
+                                                            modifier = Modifier
+                                                                .clip(RoundedCornerShape(9999.dp))
+                                                                .clickable { feedMode = FeedMode.FOLLOWING }
+                                                        ) {
+                                                            Text(
+                                                                text = if (myFollowingCount > 0) "Following ($myFollowingCount)" else "Following",
+                                                                color = if (feedMode == FeedMode.FOLLOWING) Color.White else TextSecondary,
+                                                                fontSize = 12.sp,
+                                                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp)
+                                                            )
                                                         }
-                                                    },
-                                                    onCommentsClicked = { look ->
-                                                        activeCommentsLook = look
-                                                    },
-                                                    onAdClicked = { ad ->
-                                                        scope.launch {
-                                                            repository.trackAdClick(ad.id, ad.destinationUrl)
-                                                            Toast.makeText(
-                                                                this@MainActivity,
-                                                                "Navigating to ${ad.sponsorName}...",
-                                                                Toast.LENGTH_SHORT
-                                                            ).show()
-                                                        }
-                                                    },
-                                                    isRefreshing = isRefreshingFeed,
-                                                    onRefresh = {
-                                                        scope.launch {
-                                                            isRefreshingFeed = true
-                                                            val fresh = firestoreFeedService.fetchGlobalLooksFromServer()
-                                                            if (fresh.isNotEmpty()) {
-                                                                manualRefreshedLooks = fresh
+                                                    }
+
+                                                    EditorialFeedList(
+                                                        feedItems = feedItems,
+                                                        onTagClicked = { tag ->
+                                                            selectedProductTag = tag
+                                                        },
+                                                        onViewAllTags = { look ->
+                                                            activeSheetLook = look
+                                                        },
+                                                        onLikeClicked = { look ->
+                                                            val willLike = !likedLookIds.contains(look.id)
+                                                            if (willLike) likedLookIds.add(look.id) else likedLookIds.remove(look.id)
+                                                            scope.launch {
+                                                                repository.toggleLikeLook(look.id)
+                                                                firestoreFeedService.toggleLikeInCloud(look.id, willLike)
                                                             }
-                                                            isRefreshingFeed = false
-                                                        }
-                                                    },
-                                                    modifier = Modifier.fillMaxSize()
-                                                )
+                                                        },
+                                                        onSaveToVanityClicked = { look ->
+                                                            val willSave = !savedLookIds.contains(look.id)
+                                                            if (willSave) savedLookIds.add(look.id) else savedLookIds.remove(look.id)
+                                                            scope.launch {
+                                                                repository.toggleSaveToVanity(look.id)
+                                                                Toast.makeText(
+                                                                    this@MainActivity,
+                                                                    if (!willSave) "Removed from Vanity" else "Saved to Vanity Shelf",
+                                                                    Toast.LENGTH_SHORT
+                                                                ).show()
+                                                            }
+                                                        },
+                                                        onCommentsClicked = { look ->
+                                                            activeCommentsLook = look
+                                                        },
+                                                        onAdClicked = { ad ->
+                                                            scope.launch {
+                                                                repository.trackAdClick(ad.id, ad.destinationUrl)
+                                                                Toast.makeText(
+                                                                    this@MainActivity,
+                                                                    "Navigating to ${ad.sponsorName}...",
+                                                                    Toast.LENGTH_SHORT
+                                                                ).show()
+                                                            }
+                                                        },
+                                                        currentUserHandle = currentUserHandle,
+                                                        followedHandles = followedHandles,
+                                                        onFollowToggle = handleFollowToggle,
+                                                        onCreatorClicked = { creatorHandle ->
+                                                            if (creatorHandle.equals(currentUserHandle.removePrefix("@"), ignoreCase = true)) {
+                                                                isProfileOpen = true
+                                                            } else {
+                                                                viewingCreatorHandle = creatorHandle
+                                                            }
+                                                        },
+                                                        emptyStateTitle = if (feedMode == FeedMode.FOLLOWING) "Your Following Feed" else null,
+                                                        emptyStateMessage = if (feedMode == FeedMode.FOLLOWING) {
+                                                            "Follow creators to see their latest posts pop up right here."
+                                                        } else null,
+                                                        emptyStateActionLabel = if (feedMode == FeedMode.FOLLOWING) "Browse For You" else null,
+                                                        onEmptyStateAction = { feedMode = FeedMode.FOR_YOU },
+                                                        isRefreshing = isRefreshingFeed,
+                                                        onRefresh = {
+                                                            scope.launch {
+                                                                isRefreshingFeed = true
+                                                                val fresh = firestoreFeedService.fetchGlobalLooksFromServer()
+                                                                if (fresh.isNotEmpty()) {
+                                                                    manualRefreshedLooks = fresh
+                                                                }
+                                                                isRefreshingFeed = false
+                                                            }
+                                                        },
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                }
                                             }
                                             BeMeTab.EXPLORE -> {
                                                 ExploreTabContent(
-                                                    looks = feedItems.filterIsInstance<FeedItem.Look>().map { it.post },
+                                                    looks = allUniversalLooks.sortedByDescending { it.timestampMs },
                                                     onTagClicked = { tag ->
                                                         selectedProductTag = tag
                                                     },
@@ -566,12 +859,22 @@ class MainActivity : ComponentActivity() {
                                                     },
                                                     onCommentsClicked = { look ->
                                                         activeCommentsLook = look
+                                                    },
+                                                    currentUserHandle = currentUserHandle,
+                                                    followedHandles = followedHandles,
+                                                    onFollowToggle = handleFollowToggle,
+                                                    onCreatorClicked = { creatorHandle ->
+                                                        if (creatorHandle.equals(currentUserHandle.removePrefix("@"), ignoreCase = true)) {
+                                                            isProfileOpen = true
+                                                        } else {
+                                                            viewingCreatorHandle = creatorHandle
+                                                        }
                                                     }
                                                 )
                                             }
                                             BeMeTab.VANITY -> {
                                                 VanityTabContent(
-                                                    looks = feedItems.filterIsInstance<FeedItem.Look>().map { it.post },
+                                                    looks = allUniversalLooks,
                                                     onLookClicked = { activeSheetLook = it }
                                                 )
                                             }
@@ -616,7 +919,7 @@ class MainActivity : ComponentActivity() {
                         },
                         onAddComment = { text ->
                             val authorName = currentUserName.ifBlank { "BeMe Member" }
-                            val authorHandle = currentUserHandle.ifBlank { "@member" }
+                            val authorHandle = currentUserHandle.trim().removePrefix("@").ifBlank { "member" }
                             scope.launch {
                                 repository.addComment(
                                     lookId = look.id,

@@ -74,10 +74,15 @@ fun InteractiveLookCard(
     onLikeClicked: () -> Unit,
     onSaveToVanityClicked: () -> Unit,
     onCommentsClicked: () -> Unit = {},
+    showFollowButton: Boolean = false,
+    isFollowing: Boolean = false,
+    onFollowToggle: () -> Unit = {},
+    onCreatorClicked: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showPins by remember { mutableStateOf(true) }
     val context = LocalContext.current
+    val displayUsername = remember(post.artistHandle) { post.artistHandle.removePrefix("@") }
 
     val avatarRequest = remember(post.artistAvatarUrl) {
         ImageRequest.Builder(context)
@@ -120,22 +125,25 @@ fun InteractiveLookCard(
             ) {
                 AsyncImage(
                     model = avatarRequest,
-                    contentDescription = post.artistHandle,
+                    contentDescription = displayUsername,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .size(44.dp)
                         .clip(CircleShape)
                         .border(1.5.dp, ChampagneGold, CircleShape)
+                        .clickable { onCreatorClicked() }
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 val trimmedLocation = post.location?.trim().orEmpty()
                 Column(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { onCreatorClicked() },
                     verticalArrangement = Arrangement.Center
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = post.artistHandle,
+                            text = displayUsername,
                             color = SilkIvory,
                             fontSize = 15.sp,
                             fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
@@ -149,7 +157,28 @@ fun InteractiveLookCard(
                         Text(text = trimmedLocation, color = TextMuted, fontSize = 12.sp)
                     }
                 }
+                if (showFollowButton) {
+                    Surface(
+                        shape = RoundedCornerShape(9999.dp),
+                        color = if (isFollowing) SurfaceMid else ChampagneGold,
+                        border = if (isFollowing) androidx.compose.foundation.BorderStroke(1.dp, BorderSubtle) else null,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(9999.dp))
+                            .clickable { onFollowToggle() }
+                    ) {
+                        Text(
+                            text = if (isFollowing) "Following" else "Follow",
+                            color = if (isFollowing) TextSecondary else Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                        )
+                    }
+                }
                 if (post.tags.isNotEmpty()) {
+                    if (showFollowButton) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                    }
                     IconButton(onClick = { showPins = !showPins }) {
                         Text(text = if (showPins) "🏷️" else "👁️", fontSize = 16.sp)
                     }

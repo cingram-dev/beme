@@ -2,6 +2,7 @@ package com.ingram.beme.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import java.util.UUID
 
 /**
  * Local persistent session manager for BeMe.
@@ -32,12 +33,22 @@ class UserSessionManager(context: Context) {
     companion object {
         private const val PREF_NAME = "beme_user_session_prefs"
         private const val KEY_IS_LOGGED_IN = "key_is_logged_in"
+        private const val KEY_USER_ID = "key_user_id"
         private const val KEY_USER_HANDLE = "key_user_handle"
         private const val KEY_IS_MUA = "key_is_mua"
         private const val KEY_USER_NAME = "key_user_name"
         private const val KEY_USER_EMAIL = "key_user_email"
         private const val KEY_TUTORIAL_COMPLETED = "key_tutorial_completed"
     }
+
+    val userId: String
+        get() {
+            val existing = prefs.getString(KEY_USER_ID, null)
+            if (!existing.isNullOrBlank()) return existing
+            val generated = "usr_${UUID.randomUUID().toString().replace("-", "").take(16)}"
+            prefs.edit().putString(KEY_USER_ID, generated).apply()
+            return generated
+        }
 
     var isLoggedIn: Boolean
         get() = prefs.getBoolean(KEY_IS_LOGGED_IN, false)

@@ -10,6 +10,7 @@ import android.graphics.RectF
 import android.media.ExifInterface
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -74,7 +75,7 @@ import java.io.FileOutputStream
 import kotlin.math.roundToInt
 
 enum class AspectRatioMode(val label: String, val ratio: Float) {
-    PORTRAIT_4_5("4:5 Editorial", 0.80f),
+    PORTRAIT_4_5("4:5 Portrait", 0.80f),
     SQUARE_1_1("1:1 Classic", 1.0f),
     STORY_9_16("9:16 Runway", 0.5625f)
 }
@@ -135,6 +136,15 @@ fun CreatePostScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             activeImageSource = uri
+        }
+    }
+
+    // System Back button navigates within Create Post stages before dismissing
+    BackHandler {
+        when {
+            isAddingCustomTag -> isAddingCustomTag = false
+            isCroppedConfirmed -> isCroppedConfirmed = false
+            else -> onDismiss()
         }
     }
 
@@ -947,7 +957,7 @@ fun CreatePostScreen(
                     // Primary Post Button
                     Button(
                         onClick = {
-                            val resolvedTitle = title.trim().ifBlank { "Editorial Creation" }
+                            val resolvedTitle = title.trim().ifBlank { "New Look" }
                             val resolvedCaption = caption.trim()
                             val finalUri = croppedImageResultUri
                                 ?: activeImageSource?.toString() ?: ""

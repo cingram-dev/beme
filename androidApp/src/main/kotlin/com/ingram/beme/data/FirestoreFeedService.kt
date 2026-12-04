@@ -24,6 +24,13 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
 
+data class UsernameUpdateResult(
+    val success: Boolean,
+    val errorMessage: String? = null,
+    val newUsername: String = "",
+    val newDisplayName: String = ""
+)
+
 class FirestoreFeedService(private val context: Context) {
 
     private val firestore: FirebaseFirestore by lazy { FirebaseFirestore.getInstance() }
@@ -349,6 +356,274 @@ class FirestoreFeedService(private val context: Context) {
     }
 
     /**
+     * Register the current user's username in the cloud 'usernames' registry if not already claimed.
+     */
+    suspend fun ensureUsernameRegistered(userId: String, username: String, displayName: String) {
+        val clean = username.trim().removePrefix("@")
+        val lower = clean.lowercase()
+        if (lower.isBlank()) return
+        try {
+            val docRef = firestore.collection("usernames").document(lower)
+            val snap = docRef.get().await()
+            if (!snap.exists()) {
+                docRef.set(
+                    hashMapOf(
+                        "username" to clean,
+                        "lowercaseUsername" to lower,
+                        "displayName" to displayName.trim().ifBlank { clean },
+                        "ownerId" to userId,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+        } catch (t: Throwable) {
+            Log.w("FirestoreFeedService", "Could not register username $clean", t)
+        }
+    }
+
+    /**
+     * Check whether a candidate username is valid and available in Firestore
+     * (verifies both 'usernames' registry and active 'looks' authors).
+     */
+    suspend fun checkUsernameAvailable(
+        candidateUsername: String,
+        currentUserId: String,
+        currentUsername: String,
+        knownLooks: List<LookPost> = emptyList()
+    ): Pair<Boolean, String?> {
+        val clean = candidateUsername.trim().removePrefix("@")
+        if (clean.length < 3) return false to "Username must be at least 3 characters"
+        if (clean.length > 24) return false to "Username must be 24 characters or fewer"
+        if (!clean.matches(Regex("^[A-Za-z0-9._]+$"))) {
+            return false to "Use only letters, numbers, periods, or underscores"
+        }
+
+        val lower = clean.lowercase()
+        val currentLower = currentUsername.trim().removePrefix("@").lowercase()
+        if (lower == currentLower) {
+            return true to null
+        }
+
+        // 1. Check in-memory active cloud looks
+        val usedInKnownLooks = knownLooks.any { post ->
+            val authorLower = post.artistHandle.trim().removePrefix("@").lowercase()
+            authorLower == lower && authorLower != currentLower
+        }
+        if (usedInKnownLooks) {
+            return false to "Username \"$clean\" is already taken"
+        }
+
+        // 2. Check authoritative Firestore 'usernames' collection
+        try {
+            val doc = try {
+                firestore.collection("usernames").document(lower).get(Source.SERVER).await()
+            } catch (_: Throwable) {
+                firestore.collection("usernames").document(lower).get().await()
+            }
+            if (doc.exists()) {
+                val existingOwner = doc.getString("ownerId").orEmpty()
+                if (existingOwner.isNotBlank() && existingOwner != currentUserId) {
+                    return false to "Username \"$clean\" is already taken"
+                }
+            }
+        } catch (t: Throwable) {
+            Log.w("FirestoreFeedService", "Error checking username availability in registry", t)
+            return false to "Could not verify availability. Check your connection."
+        }
+
+        // 3. Double-check server 'looks' docs in case another user posted before usernames registry existed
+        try {
+            val looksSnap = try {
+                firestore.collection("looks").limit(200).get(Source.SERVER).await()
+            } catch (_: Throwable) {
+                firestore.collection("looks").limit(200).get().await()
+            }
+            val takenByOtherAuthor = looksSnap.documents.any { d ->
+                val authorLower = (d.getString("artistHandle") ?: "").trim().removePrefix("@").lowercase()
+                authorLower == lower && authorLower != currentLower
+            }
+            if (takenByOtherAuthor) {
+                return false to "Username \"$clean\" is already taken"
+            }
+        } catch (t: Throwable) {
+            Log.w("FirestoreFeedService", "Error checking looks for username conflict", t)
+        }
+
+        return true to null
+    }
+
+    /**
+     * Claim a new username if available, release the old username, and cascade the rename
+     * across existing posts and follow edges in Firestore.
+     */
+    suspend fun updateUsernameInCloud(
+        userId: String,
+        oldUsername: String,
+        newUsername: String,
+        newDisplayName: String,
+        knownLooks: List<LookPost> = emptyList()
+    ): UsernameUpdateResult {
+        val cleanNew = newUsername.trim().removePrefix("@")
+        val cleanOld = oldUsername.trim().removePrefix("@")
+        val cleanDisplay = newDisplayName.trim().ifBlank { cleanNew }
+
+        val (available, err) = checkUsernameAvailable(
+            candidateUsername = cleanNew,
+            currentUserId = userId,
+            currentUsername = cleanOld,
+            knownLooks = knownLooks
+        )
+        if (!available) {
+            return UsernameUpdateResult(success = false, errorMessage = err ?: "Username is not available")
+        }
+
+        val newLower = cleanNew.lowercase()
+        val oldLower = cleanOld.lowercase()
+
+        try {
+            // 1. Reserve new username doc
+            firestore.collection("usernames").document(newLower).set(
+                hashMapOf(
+                    "username" to cleanNew,
+                    "lowercaseUsername" to newLower,
+                    "displayName" to cleanDisplay,
+                    "ownerId" to userId,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+
+            // 2. Release old username doc if renamed
+            if (oldLower.isNotBlank() && oldLower != newLower) {
+                try {
+                    val oldDoc = firestore.collection("usernames").document(oldLower).get().await()
+                    if (oldDoc.exists() && (oldDoc.getString("ownerId").isNullOrBlank() || oldDoc.getString("ownerId") == userId)) {
+                        firestore.collection("usernames").document(oldLower).delete().await()
+                    }
+                } catch (t: Throwable) {
+                    Log.w("FirestoreFeedService", "Could not delete old username doc $oldLower", t)
+                }
+            }
+
+            // 3. Cascade rename to all posts authored by old handle
+            if (oldLower.isNotBlank()) {
+                try {
+                    val looksSnap = firestore.collection("looks").limit(200).get().await()
+                    for (doc in looksSnap.documents) {
+                        val docHandleLower = (doc.getString("artistHandle") ?: "").trim().removePrefix("@").lowercase()
+                        if (docHandleLower == oldLower) {
+                            firestore.collection("looks").document(doc.id).update(
+                                mapOf(
+                                    "artistHandle" to cleanNew,
+                                    "artistName" to cleanDisplay,
+                                    "artistId" to "artist-$cleanNew"
+                                )
+                            ).await()
+                        }
+                    }
+                } catch (t: Throwable) {
+                    Log.w("FirestoreFeedService", "Could not cascade username update to looks", t)
+                }
+            }
+
+            // 4. Cascade rename to follow edges
+            if (oldLower.isNotBlank() && oldLower != newLower) {
+                try {
+                    val followsSnap = firestore.collection("follows").limit(500).get().await()
+                    for (doc in followsSnap.documents) {
+                        val fLower = (doc.getString("followerHandle") ?: "").lowercase()
+                        val tLower = (doc.getString("targetHandle") ?: "").lowercase()
+                        if (fLower == oldLower || tLower == oldLower) {
+                            val updatedFollower = if (fLower == oldLower) newLower else fLower
+                            val updatedTarget = if (tLower == oldLower) newLower else tLower
+                            val updatedTargetDisplay = if (tLower == oldLower) cleanNew else (doc.getString("targetDisplayHandle") ?: updatedTarget)
+                            val newDocId = "${updatedFollower}__${updatedTarget}"
+                            firestore.collection("follows").document(newDocId).set(
+                                hashMapOf(
+                                    "followerHandle" to updatedFollower,
+                                    "targetHandle" to updatedTarget,
+                                    "targetDisplayHandle" to updatedTargetDisplay,
+                                    "createdAt" to FieldValue.serverTimestamp()
+                                )
+                            ).await()
+                            if (doc.id != newDocId) {
+                                firestore.collection("follows").document(doc.id).delete().await()
+                            }
+                        }
+                    }
+                } catch (t: Throwable) {
+                    Log.w("FirestoreFeedService", "Could not cascade username update to follows", t)
+                }
+            }
+
+            return UsernameUpdateResult(
+                success = true,
+                newUsername = cleanNew,
+                newDisplayName = cleanDisplay
+            )
+        } catch (t: Throwable) {
+            Log.e("FirestoreFeedService", "Failed to update username in Firestore", t)
+            return UsernameUpdateResult(
+                success = false,
+                errorMessage = t.localizedMessage ?: "Failed to update username"
+            )
+        }
+    }
+
+    /**
+     * Observe the universal follow graph in real time as (followerLower, targetLower) pairs.
+     * Powers live Following feed, Follow buttons, and Follower/Following counts across all profiles.
+     */
+    fun observeAllFollows(): Flow<List<Pair<String, String>>> = callbackFlow {
+        val registration = firestore.collection("follows")
+            .limit(1000)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    Log.w("FirestoreFeedService", "Error listening to follows graph", error)
+                    return@addSnapshotListener
+                }
+                if (snapshot != null) {
+                    val edges = snapshot.documents.mapNotNull { doc ->
+                        val follower = doc.getString("followerHandle")?.trim()?.removePrefix("@")?.lowercase()
+                        val target = doc.getString("targetHandle")?.trim()?.removePrefix("@")?.lowercase()
+                        if (!follower.isNullOrBlank() && !target.isNullOrBlank()) follower to target else null
+                    }
+                    trySend(edges)
+                }
+            }
+
+        awaitClose { registration.remove() }
+    }
+
+    /**
+     * Follow or unfollow another user in Firestore.
+     */
+    suspend fun toggleFollowInCloud(followerHandle: String, targetHandle: String, follow: Boolean) {
+        val followerLower = followerHandle.trim().removePrefix("@").lowercase()
+        val targetClean = targetHandle.trim().removePrefix("@")
+        val targetLower = targetClean.lowercase()
+        if (followerLower.isBlank() || targetLower.isBlank() || followerLower == targetLower) return
+
+        val docId = "${followerLower}__${targetLower}"
+        try {
+            if (follow) {
+                firestore.collection("follows").document(docId).set(
+                    hashMapOf(
+                        "followerHandle" to followerLower,
+                        "targetHandle" to targetLower,
+                        "targetDisplayHandle" to targetClean,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                firestore.collection("follows").document(docId).delete().await()
+            }
+            Log.d("FirestoreFeedService", "${if (follow) "Followed" else "Unfollowed"} $targetClean by $followerLower")
+        } catch (t: Throwable) {
+            Log.w("FirestoreFeedService", "Failed to update follow edge $docId", t)
+        }
+    }
+
+    /**
      * Observe the universal feed of looks published by ALL users in real time.
      * Queries without an index-filtering orderBy so no document is silently excluded;
      * final ordering is delegated to FeedRankingAlgorithm.
@@ -416,7 +691,7 @@ class FirestoreFeedService(private val context: Context) {
             val artistAvatarUrl = doc.getString("artistAvatarUrl") ?: "https://beme-782f8.web.app/assets/app-icon.png"
             val isVerifiedMUA = doc.getBoolean("isVerifiedMUA") ?: false
             val location = doc.getString("location")
-            val title = doc.getString("title") ?: "Editorial Look"
+            val title = doc.getString("title") ?: "Beauty Look"
             val caption = doc.getString("caption") ?: ""
             val imageUrl = doc.getString("imageUrl") ?: ""
             val imageAspectRatio = (doc.getDouble("imageAspectRatio") ?: 0.8).toFloat()

@@ -35,8 +35,8 @@ enum class CreatorTier(
         minLikes = 10000,
         perks = listOf("Verified Creator Badge", "Explore Grid Spotlights", "Client Consultation Direct Bookings")
     ),
-    EDITORIAL_ICON(
-        title = "Editorial Icon",
+    BEAUTY_ICON(
+        title = "Beauty Icon",
         subtitle = "High-Fashion Tastemaker",
         badgeSymbol = "✦✦✦✦ Gold",
         minFollowers = 5000,
@@ -49,14 +49,14 @@ enum class CreatorTier(
         badgeSymbol = "💎 Couture Legend",
         minFollowers = 25000,
         minLikes = 250000,
-        perks = listOf("Masterclass Host Privileges", "Global Editorial Showcase", "Signature Product Partnerships")
+        perks = listOf("Masterclass Host Privileges", "Global Beauty Showcase", "Signature Product Partnerships")
     );
 
     companion object {
         fun resolve(followers: Int, likes: Int): CreatorTier {
             return when {
                 followers >= COUTURE_LEGEND.minFollowers || likes >= COUTURE_LEGEND.minLikes -> COUTURE_LEGEND
-                followers >= EDITORIAL_ICON.minFollowers || likes >= EDITORIAL_ICON.minLikes -> EDITORIAL_ICON
+                followers >= BEAUTY_ICON.minFollowers || likes >= BEAUTY_ICON.minLikes -> BEAUTY_ICON
                 followers >= HAUTE_CREATOR.minFollowers || likes >= HAUTE_CREATOR.minLikes -> HAUTE_CREATOR
                 followers >= LUXE_STYLIST.minFollowers || likes >= LUXE_STYLIST.minLikes -> LUXE_STYLIST
                 else -> RADIANCE_MEMBER

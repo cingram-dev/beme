@@ -61,6 +61,8 @@ import com.ingram.beme.domain.model.ChatThread
 import com.ingram.beme.domain.model.CreatorTier
 import com.ingram.beme.domain.model.LookPost
 import com.ingram.beme.ui.theme.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun ExploreTabContent(
@@ -70,6 +72,10 @@ fun ExploreTabContent(
     onLikeClicked: (LookPost) -> Unit,
     onSaveToVanityClicked: (LookPost) -> Unit,
     onCommentsClicked: (LookPost) -> Unit,
+    currentUserHandle: String = "",
+    followedHandles: Set<String> = emptySet(),
+    onFollowToggle: (targetHandle: String, willFollow: Boolean) -> Unit = { _, _ -> },
+    onCreatorClicked: (creatorHandle: String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var searchQuery by remember { mutableStateOf("") }
@@ -126,7 +132,7 @@ fun ExploreTabContent(
                 Spacer(modifier = Modifier.width(4.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = selectedLook.artistHandle,
+                        text = selectedLook.artistHandle.removePrefix("@"),
                         color = TextPrimary,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
@@ -144,6 +150,12 @@ fun ExploreTabContent(
             }
             HorizontalDivider(color = BorderSubtle)
 
+            val myHandleLower = currentUserHandle.trim().removePrefix("@").lowercase()
+            val authorClean = selectedLook.artistHandle.trim().removePrefix("@")
+            val authorLower = authorClean.lowercase()
+            val isOwnPost = myHandleLower.isNotBlank() && authorLower == myHandleLower
+            val isFollowing = followedHandles.contains(authorLower)
+
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -156,7 +168,11 @@ fun ExploreTabContent(
                     onViewAllTags = { onViewAllTags(selectedLook) },
                     onLikeClicked = { onLikeClicked(selectedLook) },
                     onSaveToVanityClicked = { onSaveToVanityClicked(selectedLook) },
-                    onCommentsClicked = { onCommentsClicked(selectedLook) }
+                    onCommentsClicked = { onCommentsClicked(selectedLook) },
+                    showFollowButton = !isOwnPost && authorClean.isNotBlank(),
+                    isFollowing = isFollowing,
+                    onFollowToggle = { onFollowToggle(authorClean, !isFollowing) },
+                    onCreatorClicked = { onCreatorClicked(authorClean) }
                 )
                 Spacer(modifier = Modifier.height(16.dp))
             }
@@ -455,7 +471,10 @@ fun ProfileTabContent(
     isMUA: Boolean,
     userPosts: List<LookPost>,
     followersCount: Int,
-    likesCount: Int,
+    followingCount: Int = 0,
+    likesCount: Int = 0,
+    onCheckUsernameAvailable: suspend (candidateUsername: String) -> Pair<Boolean, String?> = { true to null },
+    onUpdateProfileName: suspend (newDisplayName: String, newUsername: String) -> Pair<Boolean, String?> = { _, _ -> true to null },
     onEditPost: (postId: String, newTitle: String, newCaption: String, newLocation: String, newTags: List<ProductTag>) -> Unit,
     onDeletePost: (postId: String) -> Unit,
     onOpenPostCreator: () -> Unit = {},
@@ -464,6 +483,8 @@ fun ProfileTabContent(
 ) {
     var editingPost by remember { mutableStateOf<LookPost?>(null) }
     var deletingPost by remember { mutableStateOf<LookPost?>(null) }
+    var isEditingName by remember { mutableStateOf(false) }
+    val cleanHandle = remember(handle) { handle.trim().removePrefix("@") }
 
     val initials = remember(name, handle) {
         val nameWords = name.trim().split("\\s+".toRegex()).filter { it.isNotBlank() }
@@ -510,14 +531,14 @@ fun ProfileTabContent(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = name.ifBlank { handle.removePrefix("@") },
+                    text = name.ifBlank { cleanHandle },
                     color = TextPrimary,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = handle,
+                    text = cleanHandle,
                     color = ChampagneGold,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold
@@ -533,25 +554,59 @@ fun ProfileTabContent(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Verified Badge (MOVED FROM TOP HEADER TO PROFILE PAGE)
-                Surface(
-                    shape = RoundedCornerShape(9999.dp),
-                    color = ChampagneGold.copy(alpha = 0.12f),
-                    border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.5f))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    // Verified Badge
+                    Surface(
+                        shape = RoundedCornerShape(9999.dp),
+                        color = ChampagneGold.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.5f))
                     ) {
-                        Text(text = "✦", color = ChampagneGold, fontSize = 12.sp)
-                        Text(
-                            text = if (isMUA) "VERIFIED MUA PRO" else "BEAUTY LOVER MEMBER",
-                            color = ChampagneGold,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.sp
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(text = "✦", color = ChampagneGold, fontSize = 12.sp)
+                            Text(
+                                text = if (isMUA) "VERIFIED MUA PRO" else "BEAUTY LOVER MEMBER",
+                                color = ChampagneGold,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp
+                            )
+                        }
+                    }
+
+                    // Edit Name / Username Button
+                    Surface(
+                        shape = RoundedCornerShape(9999.dp),
+                        color = SurfaceLow,
+                        border = BorderStroke(1.dp, BorderSubtle),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(9999.dp))
+                            .clickable { isEditingName = true }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = "Edit Name",
+                                tint = TextSecondary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "Edit Name",
+                                color = TextPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                 }
             }
@@ -587,12 +642,12 @@ fun ProfileTabContent(
                     Box(modifier = Modifier.height(24.dp).width(1.dp).background(BorderSubtle))
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = "%,d".format(likesCount),
+                            text = "%,d".format(followingCount),
                             color = TextPrimary,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold
                         )
-                        Text(text = "Total Likes", color = TextMuted, fontSize = 11.sp)
+                        Text(text = "Following", color = TextMuted, fontSize = 11.sp)
                     }
                     Box(modifier = Modifier.height(24.dp).width(1.dp).background(BorderSubtle))
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -609,7 +664,7 @@ fun ProfileTabContent(
             Spacer(modifier = Modifier.height(14.dp))
         }
 
-        // ─── POST EDITORIAL LOOK BUTTON ─────────────────────────────────────
+        // ─── POST LOOK BUTTON ───────────────────────────────────────────────
         item {
             Button(
                 onClick = onOpenPostCreator,
@@ -632,7 +687,7 @@ fun ProfileTabContent(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Post Editorial Look",
+                        text = "Post Look",
                         color = Color.White,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
@@ -703,7 +758,7 @@ fun ProfileTabContent(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "No posts published yet.\nTap 'Post Editorial Look' above to share your first look!",
+                            text = "No posts published yet.\nTap 'Post Look' above to share your first look!",
                             color = TextMuted,
                             fontSize = 12.sp,
                             textAlign = TextAlign.Center
@@ -756,6 +811,23 @@ fun ProfileTabContent(
             }
             Spacer(modifier = Modifier.height(28.dp))
         }
+    }
+
+    // ─── EDIT NAME & USERNAME DIALOG (WITH AVAILABILITY CHECK) ──────────────
+    if (isEditingName) {
+        EditProfileNameDialog(
+            currentDisplayName = name,
+            currentUsername = cleanHandle,
+            onDismiss = { isEditingName = false },
+            onCheckAvailable = onCheckUsernameAvailable,
+            onSave = { newDisplayName, newUsername ->
+                val result = onUpdateProfileName(newDisplayName, newUsername)
+                if (result.first) {
+                    isEditingName = false
+                }
+                result
+            }
+        )
     }
 
     // ─── FULL-SCREEN EDIT POST MODAL (OPENED ON GRID TILE CLICK) ────────────
@@ -1228,5 +1300,426 @@ private fun EditPostDialog(
                 isAddingTag = false
             }
         )
+    }
+}
+
+@Composable
+private fun EditProfileNameDialog(
+    currentDisplayName: String,
+    currentUsername: String,
+    onDismiss: () -> Unit,
+    onCheckAvailable: suspend (candidateUsername: String) -> Pair<Boolean, String?>,
+    onSave: suspend (newDisplayName: String, newUsername: String) -> Pair<Boolean, String?>
+) {
+    val scope = rememberCoroutineScope()
+    var displayName by remember { mutableStateOf(currentDisplayName) }
+    var username by remember { mutableStateOf(currentUsername.removePrefix("@")) }
+    var isChecking by remember { mutableStateOf(false) }
+    var isSaving by remember { mutableStateOf(false) }
+    var isAvailable by remember { mutableStateOf(true) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(username) {
+        val candidate = username.trim().removePrefix("@")
+        if (candidate.equals(currentUsername.removePrefix("@"), ignoreCase = true)) {
+            isChecking = false
+            isAvailable = true
+            statusMessage = null
+            return@LaunchedEffect
+        }
+        isChecking = true
+        statusMessage = "Checking availability..."
+        delay(350)
+        val (available, err) = onCheckAvailable(candidate)
+        isAvailable = available
+        statusMessage = if (available) "Username is available" else (err ?: "Username is not available")
+        isChecking = false
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!isSaving) onDismiss() },
+        containerColor = SurfaceLow,
+        title = {
+            Text(
+                text = "Edit Name",
+                color = TextPrimary,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedTextField(
+                    value = username,
+                    onValueChange = { input ->
+                        username = input.replace("@", "").replace(" ", "")
+                    },
+                    singleLine = true,
+                    label = { Text("Username", color = TextMuted) },
+                    placeholder = { Text("Enter username", color = TextMuted.copy(alpha = 0.6f)) },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary,
+                        focusedBorderColor = if (isAvailable) ChampagneGold else Color(0xFFD32F2F),
+                        unfocusedBorderColor = BorderSubtle,
+                        focusedContainerColor = NeutralAlabaster,
+                        unfocusedContainerColor = NeutralAlabaster
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (!statusMessage.isNullOrBlank()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (isChecking) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(13.dp),
+                                strokeWidth = 1.5.dp,
+                                color = ChampagneGold
+                            )
+                        }
+                        Text(
+                            text = when {
+                                isChecking -> statusMessage!!
+                                isAvailable -> "✓ ${statusMessage!!}"
+                                else -> "✕ ${statusMessage!!}"
+                            },
+                            color = when {
+                                isChecking -> TextMuted
+                                isAvailable -> Color(0xFF2E7D32)
+                                else -> Color(0xFFD32F2F)
+                            },
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = displayName,
+                    onValueChange = { displayName = it },
+                    singleLine = true,
+                    label = { Text("Display Name", color = TextMuted) },
+                    placeholder = { Text("Your display name", color = TextMuted.copy(alpha = 0.6f)) },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary,
+                        focusedBorderColor = ChampagneGold,
+                        unfocusedBorderColor = BorderSubtle,
+                        focusedContainerColor = NeutralAlabaster,
+                        unfocusedContainerColor = NeutralAlabaster
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (isChecking || !isAvailable || isSaving) return@Button
+                    scope.launch {
+                        isSaving = true
+                        val cleanUser = username.trim().removePrefix("@")
+                        val cleanDisplay = displayName.trim().ifBlank { cleanUser }
+                        val (ok, err) = onSave(cleanDisplay, cleanUser)
+                        if (!ok) {
+                            isAvailable = false
+                            statusMessage = err ?: "Could not save username"
+                        }
+                        isSaving = false
+                    }
+                },
+                enabled = !isChecking && !isSaving && isAvailable && username.trim().length >= 3,
+                colors = ButtonDefaults.buttonColors(containerColor = ChampagneGold),
+                shape = RoundedCornerShape(9999.dp)
+            ) {
+                if (isSaving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = Color.White
+                    )
+                } else {
+                    Text("Save", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !isSaving
+            ) {
+                Text("Cancel", color = TextMuted)
+            }
+        }
+    )
+}
+
+@Composable
+fun CreatorProfileContent(
+    creatorHandle: String,
+    creatorName: String,
+    isVerifiedMUA: Boolean,
+    creatorPosts: List<LookPost>,
+    followersCount: Int,
+    followingCount: Int,
+    isFollowing: Boolean,
+    isOwnProfile: Boolean,
+    onFollowToggle: () -> Unit,
+    onTagClicked: (ProductTag) -> Unit,
+    onViewAllTags: (LookPost) -> Unit,
+    onLikeClicked: (LookPost) -> Unit,
+    onSaveToVanityClicked: (LookPost) -> Unit,
+    onCommentsClicked: (LookPost) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var selectedPostId by remember(creatorHandle) { mutableStateOf<String?>(null) }
+    val selectedPost = remember(creatorPosts, selectedPostId) {
+        selectedPostId?.let { id -> creatorPosts.firstOrNull { it.id == id } }
+    }
+    val cleanHandle = remember(creatorHandle) { creatorHandle.trim().removePrefix("@") }
+    val initials = remember(creatorName, cleanHandle) {
+        val words = creatorName.trim().split("\\s+".toRegex()).filter { it.isNotBlank() }
+        if (words.size >= 2) "${words[0].first().uppercase()}${words[1].first().uppercase()}"
+        else cleanHandle.take(2).uppercase().ifBlank { "BM" }
+    }
+
+    BackHandler(enabled = selectedPost != null) {
+        selectedPostId = null
+    }
+
+    if (selectedPost != null) {
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .background(NeutralAlabaster)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = { selectedPostId = null }) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back to Profile",
+                        tint = TextPrimary
+                    )
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = cleanHandle,
+                    color = TextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            HorizontalDivider(color = BorderSubtle)
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                InteractiveLookCard(
+                    post = selectedPost,
+                    onTagClicked = onTagClicked,
+                    onViewAllTags = { onViewAllTags(selectedPost) },
+                    onLikeClicked = { onLikeClicked(selectedPost) },
+                    onSaveToVanityClicked = { onSaveToVanityClicked(selectedPost) },
+                    onCommentsClicked = { onCommentsClicked(selectedPost) },
+                    showFollowButton = !isOwnProfile,
+                    isFollowing = isFollowing,
+                    onFollowToggle = onFollowToggle
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
+    } else {
+        LazyColumn(
+            modifier = modifier
+                .fillMaxSize()
+                .padding(top = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            item {
+                Box(
+                    modifier = Modifier
+                        .size(84.dp)
+                        .clip(CircleShape)
+                        .background(SurfaceMid)
+                        .border(2.dp, ChampagneGold, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = initials,
+                        color = ChampagneGold,
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 2.sp
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+
+            item {
+                Column(
+                    modifier = Modifier.padding(horizontal = 18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = cleanHandle,
+                            color = TextPrimary,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (isVerifiedMUA) {
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(text = "✦", color = ChampagneGold, fontSize = 14.sp)
+                        }
+                    }
+                    if (creatorName.isNotBlank() && !creatorName.equals(cleanHandle, ignoreCase = true)) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = creatorName,
+                            color = TextSecondary,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+            }
+
+            item {
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = SurfaceLow),
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 16.dp, horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.SpaceAround,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = "%,d".format(followersCount),
+                                color = TextPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(text = "Followers", color = TextMuted, fontSize = 11.sp)
+                        }
+                        Box(modifier = Modifier.height(24.dp).width(1.dp).background(BorderSubtle))
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = "%,d".format(followingCount),
+                                color = TextPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(text = "Following", color = TextMuted, fontSize = 11.sp)
+                        }
+                        Box(modifier = Modifier.height(24.dp).width(1.dp).background(BorderSubtle))
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = creatorPosts.size.toString(),
+                                color = TextPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(text = "Posts", color = TextMuted, fontSize = 11.sp)
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+            }
+
+            if (!isOwnProfile) {
+                item {
+                    Button(
+                        onClick = onFollowToggle,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isFollowing) SurfaceMid else ChampagneGold
+                        ),
+                        border = if (isFollowing) BorderStroke(1.dp, BorderSubtle) else null,
+                        shape = RoundedCornerShape(9999.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp)
+                            .height(46.dp)
+                    ) {
+                        Text(
+                            text = if (isFollowing) "Following" else "Follow",
+                            color = if (isFollowing) TextPrimary else Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(18.dp))
+                }
+            }
+
+            item {
+                HorizontalDivider(color = BorderSubtle)
+            }
+
+            if (creatorPosts.isEmpty()) {
+                item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(32.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "No posts yet.",
+                            color = TextMuted,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+            } else {
+                val postRows = creatorPosts.chunked(3)
+                items(postRows.size, key = { idx -> "creator_grid_${idx}_${postRows[idx].first().id}" }) { rowIndex ->
+                    val rowPosts = postRows[rowIndex]
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        for (col in 0 until 3) {
+                            if (col < rowPosts.size) {
+                                val post = rowPosts[col]
+                                ProfileGridTile(
+                                    post = post,
+                                    onClick = { selectedPostId = post.id },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .aspectRatio(0.8f)
+                                )
+                            } else {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

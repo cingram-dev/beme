@@ -62,14 +62,14 @@ class FakeBeMeRepository : BeMeRepository {
 
     private val sunsetLook = LookPost(
         id = "look-sunset-glamour-01",
-        artistId = "artist-beme-editorial",
-        artistHandle = "@BeMeEditorial",
+        artistId = "artist-beme-beauty",
+        artistHandle = "BeMeBeauty",
         artistName = "BeMe Beauty Collective",
         artistAvatarUrl = "https://beme-782f8.web.app/assets/app-icon.png",
         isVerifiedMUA = true,
         location = "Paris Haute Couture Week",
         title = "Sunset Glamour Look",
-        caption = "Golden hour radiance meets sharp editorial warmth ✨ Recreated this Parisian sunset glow using my top curated holy grails. What do you think of this bronze cut-crease? #BeMeBeauty #EditorialGlam #SunsetLook #CleanLuxury",
+        caption = "Golden hour radiance meets warm bronze glamour ✨ Recreated this Parisian sunset glow using my favorite products. What do you think of this bronze cut-crease? #BeMeBeauty #SunsetGlam #SunsetLook #CleanLuxury",
         imageUrl = "https://beme-782f8.web.app/assets/phone-screenshot-1.png",
         timestampMs = 1700000002000L,
         likesCount = 14200,
@@ -80,10 +80,10 @@ class FakeBeMeRepository : BeMeRepository {
         tags = sampleTags
     )
 
-    private val editorialSmokyLook = LookPost(
+    private val smokyLook = LookPost(
         id = "look-midnight-smoky-02",
         artistId = "artist-pat-mcgrath",
-        artistHandle = "@PatMcGrathReal",
+        artistHandle = "PatMcGrathReal",
         artistName = "Pat McGrath",
         artistAvatarUrl = "https://beme-782f8.web.app/assets/app-icon.png",
         isVerifiedMUA = true,
@@ -128,7 +128,7 @@ class FakeBeMeRepository : BeMeRepository {
         adMobUnitId = "ca-app-pub-3940256099942544/2247696110"
     )
 
-    private val feedState = MutableStateFlow(listOf(sunsetLook, editorialSmokyLook))
+    private val feedState = MutableStateFlow(listOf(sunsetLook, smokyLook))
 
     // Personal user posts
     private val userPostsState = MutableStateFlow(
@@ -136,17 +136,17 @@ class FakeBeMeRepository : BeMeRepository {
             sunsetLook.copy(
                 id = "look-my-post-01",
                 artistId = "artist-me",
-                artistHandle = "@chr1st3nd0",
+                artistHandle = "chr1st3nd0",
                 artistName = "Christopher Ingram",
                 title = "Parisian Golden Hour Glow",
                 caption = "Sunset couture radiance created with warm bronze palettes and peach liquid blush. My go-to signature look for runway events.",
                 likesCount = 840,
                 commentsCount = 28
             ),
-            editorialSmokyLook.copy(
+            smokyLook.copy(
                 id = "look-my-post-02",
                 artistId = "artist-me",
-                artistHandle = "@chr1st3nd0",
+                artistHandle = "chr1st3nd0",
                 artistName = "Christopher Ingram",
                 title = "Celestial Shimmer Cut Crease",
                 caption = "Deep espresso layered with starlight shimmer. Bold, structural eye artistry crafted for evening galas.",
@@ -177,7 +177,7 @@ class FakeBeMeRepository : BeMeRepository {
                     authorName = "Elena Rostova",
                     authorHandle = "@elena_couture",
                     isVerifiedMUA = true,
-                    content = "That bronze palette blends like silk velvet. A true masterclass in Parisian editorial warmth ✦",
+                    content = "That bronze palette blends like silk velvet. A true masterclass in Parisian golden warmth ✦",
                     timestamp = "3h ago",
                     likesCount = 112,
                     isLikedByMe = false
@@ -236,9 +236,9 @@ class FakeBeMeRepository : BeMeRepository {
     private val chatThreadsState = MutableStateFlow(
         listOf(
             ChatThread(
-                id = "thread-beme-editorial",
+                id = "thread-beme-studio",
                 recipientName = "BeMe Studio Concierge",
-                recipientHandle = "@BeMeEditorial",
+                recipientHandle = "BeMeBeauty",
                 isVerifiedMUA = true,
                 lastMessage = "Your Paris masterclass invitation is confirmed! ✨",
                 lastTimestamp = "12m ago",
@@ -246,21 +246,21 @@ class FakeBeMeRepository : BeMeRepository {
                 messages = listOf(
                     ChatMessage(
                         id = "m1",
-                        senderHandle = "@BeMeEditorial",
+                        senderHandle = "BeMeBeauty",
                         text = "Welcome to BeMe Haute Beauty! We've unlocked your bespoke creator suite.",
                         timestamp = "10:30 AM",
                         isMe = false
                     ),
                     ChatMessage(
                         id = "m2",
-                        senderHandle = "@chr1st3nd0",
+                        senderHandle = "chr1st3nd0",
                         text = "Thank you! Thrilled to showcase my curated portfolio looks here ✨",
                         timestamp = "10:32 AM",
                         isMe = true
                     ),
                     ChatMessage(
                         id = "m3",
-                        senderHandle = "@BeMeEditorial",
+                        senderHandle = "BeMeBeauty",
                         text = "Here is the masterclass inspiration board for this season's couture runway:",
                         timestamp = "10:35 AM",
                         isMe = false,
@@ -269,7 +269,7 @@ class FakeBeMeRepository : BeMeRepository {
                     ),
                     ChatMessage(
                         id = "m4",
-                        senderHandle = "@BeMeEditorial",
+                        senderHandle = "BeMeBeauty",
                         text = "Your Paris masterclass invitation is confirmed! ✨",
                         timestamp = "10:45 AM",
                         isMe = false
@@ -381,21 +381,38 @@ class FakeBeMeRepository : BeMeRepository {
     }
 
     fun setCurrentUser(name: String, handle: String, isMUA: Boolean) {
+        val cleanHandle = handle.trim().removePrefix("@")
+        val oldCleanHandle = this.currentUserHandle.trim().removePrefix("@")
         this.currentUserName = name
-        this.currentUserHandle = handle
+        this.currentUserHandle = cleanHandle
         this.isMUA = isMUA
-        if (isMUA && handle.isNotBlank()) {
+
+        // Update any local posts authored by the old handle when user renames
+        if (oldCleanHandle.isNotBlank() && cleanHandle.isNotBlank() && !oldCleanHandle.equals(cleanHandle, ignoreCase = true)) {
+            feedState.value = feedState.value.map { post ->
+                if (post.artistHandle.removePrefix("@").equals(oldCleanHandle, ignoreCase = true)) {
+                    post.copy(artistHandle = cleanHandle, artistName = name.ifBlank { cleanHandle })
+                } else post
+            }
+            userPostsState.value = userPostsState.value.map { post ->
+                if (post.artistHandle.removePrefix("@").equals(oldCleanHandle, ignoreCase = true)) {
+                    post.copy(artistHandle = cleanHandle, artistName = name.ifBlank { cleanHandle })
+                } else post
+            }
+        }
+
+        if (isMUA && cleanHandle.isNotBlank()) {
             val userPost = sunsetLook.copy(
                 id = "look-user-featured-01",
-                artistId = "artist-$handle",
-                artistHandle = handle,
-                artistName = name.ifBlank { handle.removePrefix("@") },
+                artistId = "artist-$cleanHandle",
+                artistHandle = cleanHandle,
+                artistName = name.ifBlank { cleanHandle },
                 location = "Verified Haute Artistry",
-                caption = "Golden hour radiance meets sharp editorial warmth ✨ Recreated this Parisian sunset glow using my top curated holy grails. What do you think of this bronze cut-crease? #BeMeBeauty #EditorialGlam #CleanLuxury"
+                caption = "Golden hour radiance meets warm bronze glamour ✨ Recreated this Parisian sunset glow using my favorite products. What do you think of this bronze cut-crease? #BeMeBeauty #SunsetGlam #CleanLuxury"
             )
-            feedState.value = listOf(userPost, editorialSmokyLook)
+            feedState.value = listOf(userPost, smokyLook)
         } else {
-            feedState.value = listOf(sunsetLook, editorialSmokyLook)
+            feedState.value = listOf(sunsetLook, smokyLook)
         }
     }
 
