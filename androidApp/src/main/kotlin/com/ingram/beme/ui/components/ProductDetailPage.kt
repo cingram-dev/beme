@@ -177,22 +177,24 @@ fun ProductDetailPage(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                if (tag.zone.name != "PINPOINT") {
+                    Spacer(modifier = Modifier.height(16.dp))
 
-                // Facial Zone Badge
-                Surface(
-                    shape = RoundedCornerShape(9999.dp),
-                    color = ChampagneGold.copy(alpha = 0.12f),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.4f))
-                ) {
-                    Text(
-                        text = "APPLIED ON: ${tag.zone.name}",
-                        color = ChampagneGold,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                    )
+                    // Facial Zone Badge
+                    Surface(
+                        shape = RoundedCornerShape(9999.dp),
+                        color = ChampagneGold.copy(alpha = 0.12f),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.4f))
+                    ) {
+                        Text(
+                            text = "APPLIED ON: ${tag.zone.name}",
+                            color = ChampagneGold,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                        )
+                    }
                 }
             }
         }

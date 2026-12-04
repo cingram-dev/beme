@@ -28,21 +28,26 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.ingram.beme.data.LocationAutocompleteService
+import kotlinx.coroutines.delay
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
@@ -286,21 +291,29 @@ private fun TagPinVisual(
     }
 }
 
-// ─── 1. CREATE PRODUCT TAG DIALOG ───────────────────────────────────────────
+// ─── 1. CREATE / EDIT PRODUCT TAG DIALOG ────────────────────────────────────
 @Composable
 fun CreateProductTagDialog(
     initialXPercent: Float = 0.5f,
     initialYPercent: Float = 0.5f,
+    existingTag: ProductTag? = null,
     onDismiss: () -> Unit,
     onTagCreated: (ProductTag) -> Unit
 ) {
-    var brand by remember { mutableStateOf("") }
-    var productName by remember { mutableStateOf("") }
-    var shadeName by remember { mutableStateOf("") }
-    var retailPriceText by remember { mutableStateOf("28") }
-    val selectedZone = FacialZone.PINPOINT
-    var affiliateUrl by remember { mutableStateOf("") }
-    var techniqueNote by remember { mutableStateOf("") }
+    val isEditing = existingTag != null
+    var brand by remember(existingTag?.id) { mutableStateOf(existingTag?.brand ?: "") }
+    var productName by remember(existingTag?.id) { mutableStateOf(existingTag?.productName ?: "") }
+    var shadeName by remember(existingTag?.id) { mutableStateOf(existingTag?.shadeName ?: "") }
+    var retailPriceText by remember(existingTag?.id) {
+        mutableStateOf(
+            existingTag?.retailPrice?.let { price ->
+                if (price % 1.0 == 0.0) price.toInt().toString() else price.toString()
+            } ?: "28"
+        )
+    }
+    val selectedZone = existingTag?.zone ?: FacialZone.PINPOINT
+    var affiliateUrl by remember(existingTag?.id) { mutableStateOf(existingTag?.affiliateUrl ?: "") }
+    var techniqueNote by remember(existingTag?.id) { mutableStateOf(existingTag?.techniqueNote ?: "") }
 
     val popularBrands = listOf("Rare Beauty", "Fenty Beauty", "Charlotte Tilbury", "Dior", "Chanel", "Natasha Denona", "Pat McGrath")
 
@@ -313,7 +326,12 @@ fun CreateProductTagDialog(
             ) {
                 Icon(Icons.Default.Sell, contentDescription = null, tint = ChampagneGold, modifier = Modifier.size(20.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(text = "Tag Beauty Formulation", color = TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    text = if (isEditing) "Edit Beauty Tag" else "Tag Beauty Product",
+                    color = TextPrimary,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
         },
         text = {
@@ -469,17 +487,17 @@ fun CreateProductTagDialog(
                     val finalUrl = affiliateUrl.trim().ifBlank { "https://sephora.com" }
 
                     val newTag = ProductTag(
-                        id = "tag-${System.currentTimeMillis()}",
+                        id = existingTag?.id ?: "tag-${System.currentTimeMillis()}",
                         zone = selectedZone,
-                        xPercent = initialXPercent,
-                        yPercent = initialYPercent,
+                        xPercent = existingTag?.xPercent ?: initialXPercent,
+                        yPercent = existingTag?.yPercent ?: initialYPercent,
                         brand = resolvedBrand,
                         productName = resolvedProduct,
                         shadeName = resolvedShade,
-                        shadeHex = "#D4AF37",
+                        shadeHex = existingTag?.shadeHex ?: "#D4AF37",
                         retailPrice = price,
                         affiliateUrl = finalUrl,
-                        muaApproved = true,
+                        muaApproved = existingTag?.muaApproved ?: true,
                         techniqueNote = techniqueNote.trim().ifBlank { null }
                     )
                     onTagCreated(newTag)
@@ -487,7 +505,11 @@ fun CreateProductTagDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = ChampagneGold),
                 shape = RoundedCornerShape(9999.dp)
             ) {
-                Text("Add Tag ✨", color = Color.White, fontWeight = FontWeight.Bold)
+                Text(
+                    text = if (isEditing) "Save Tag" else "Add Tag ✨",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
             }
         },
         dismissButton = {
@@ -730,6 +752,178 @@ fun ManageLookTagsDialog(
                 currentTags.add(newTag)
                 isAddingTag = false
             }
+        )
+    }
+}
+
+/**
+ * Reusable live Location Autocomplete field used in both Create Post and Edit Post.
+ * Combines instant popular-city matching with debounced live Photon/OpenStreetMap + Geocoder lookup.
+ */
+@Composable
+fun LocationAutocompleteField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    onFocusChanged: (Boolean) -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    var isFocused by remember { mutableStateOf(false) }
+    var isSearching by remember { mutableStateOf(false) }
+    var suppressDropdownForValue by remember { mutableStateOf<String?>(null) }
+    var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
+
+    LaunchedEffect(value, isFocused) {
+        val trimmed = value.trim()
+        if (!isFocused || trimmed.isEmpty() || trimmed == suppressDropdownForValue) {
+            suggestions = emptyList()
+            isSearching = false
+            return@LaunchedEffect
+        }
+        // Instant local matches right away so dropdown feels immediate
+        val instant = LocationAutocompleteService.instantLocalMatches(trimmed)
+        if (instant.isNotEmpty()) {
+            suggestions = instant
+        }
+        if (trimmed.length >= 2) {
+            isSearching = true
+            delay(250)
+            val remote = LocationAutocompleteService.searchLocations(context, trimmed)
+            suggestions = remote
+            isSearching = false
+        } else {
+            isSearching = false
+        }
+    }
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        // Render suggestions ABOVE the text field so the on-screen keyboard never covers them
+        if (isFocused && suggestions.isNotEmpty()) {
+            Card(
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(containerColor = SurfaceLow),
+                border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.6f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "SUGGESTED LOCATIONS",
+                            color = ChampagneGold,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp
+                        )
+                    }
+                    HorizontalDivider(color = BorderSubtle.copy(alpha = 0.5f))
+
+                    suggestions.forEachIndexed { index, suggestion ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    suppressDropdownForValue = suggestion
+                                    onValueChange(suggestion)
+                                    suggestions = emptyList()
+                                    isFocused = false
+                                    onFocusChanged(false)
+                                    keyboardController?.hide()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Place,
+                                contentDescription = null,
+                                tint = ChampagneGold,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = suggestion,
+                                color = TextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                        if (index < suggestions.size - 1) {
+                            HorizontalDivider(
+                                color = BorderSubtle.copy(alpha = 0.3f),
+                                modifier = Modifier.padding(horizontal = 12.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+        }
+
+        OutlinedTextField(
+            value = value,
+            onValueChange = { next ->
+                suppressDropdownForValue = null
+                onValueChange(next)
+                isFocused = true
+                onFocusChanged(true)
+            },
+            singleLine = true,
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Default.Place,
+                    contentDescription = null,
+                    tint = ChampagneGold,
+                    modifier = Modifier.size(20.dp)
+                )
+            },
+            trailingIcon = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (isSearching) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 1.5.dp,
+                            color = ChampagneGold
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+                    if (value.isNotBlank()) {
+                        IconButton(onClick = {
+                            suppressDropdownForValue = null
+                            onValueChange("")
+                            suggestions = emptyList()
+                        }) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Clear Location",
+                                tint = TextMuted,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            },
+            label = { Text("Location", color = TextMuted) },
+            placeholder = { Text("Start typing city or venue...", color = TextMuted.copy(alpha = 0.5f)) },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = TextPrimary,
+                unfocusedTextColor = TextPrimary,
+                focusedBorderColor = ChampagneGold,
+                unfocusedBorderColor = BorderSubtle,
+                focusedContainerColor = SurfaceLow,
+                unfocusedContainerColor = SurfaceLow
+            ),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged { focusState ->
+                    isFocused = focusState.isFocused
+                    onFocusChanged(focusState.isFocused)
+                }
         )
     }
 }

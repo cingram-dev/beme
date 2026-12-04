@@ -624,6 +624,154 @@ class FirestoreFeedService(private val context: Context) {
     }
 
     /**
+     * Observe the current user's saved post IDs in real time (powers Profile -> Saved tab).
+     */
+    fun observeSavedLookIds(userHandle: String): Flow<Set<String>> = callbackFlow {
+        val userLower = userHandle.trim().removePrefix("@").lowercase()
+        if (userLower.isBlank()) {
+            trySend(emptySet())
+            awaitClose {}
+            return@callbackFlow
+        }
+        val registration = firestore.collection("savedPosts")
+            .whereEqualTo("userHandle", userLower)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    Log.w("FirestoreFeedService", "Error listening to savedPosts for $userLower", error)
+                    return@addSnapshotListener
+                }
+                if (snapshot != null) {
+                    val ids = snapshot.documents.mapNotNull { it.getString("lookId") }.toSet()
+                    trySend(ids)
+                }
+            }
+        awaitClose { registration.remove() }
+    }
+
+    /**
+     * Save or unsave a post in Firestore so it persists across restarts in Profile -> Saved.
+     */
+    suspend fun toggleSavedPostInCloud(userHandle: String, lookId: String, saved: Boolean) {
+        val userLower = userHandle.trim().removePrefix("@").lowercase()
+        if (userLower.isBlank() || lookId.isBlank()) return
+        val docId = "${userLower}__${lookId}"
+        try {
+            if (saved) {
+                firestore.collection("savedPosts").document(docId).set(
+                    hashMapOf(
+                        "userHandle" to userLower,
+                        "lookId" to lookId,
+                        "savedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                firestore.collection("savedPosts").document(docId).delete().await()
+            }
+        } catch (t: Throwable) {
+            Log.w("FirestoreFeedService", "Failed to toggle saved post $docId", t)
+        }
+    }
+
+    /**
+     * Observe the current user's saved Vanity Shelf beauty products in real time.
+     */
+    fun observeVanityProducts(userHandle: String): Flow<List<ProductTag>> = callbackFlow {
+        val userLower = userHandle.trim().removePrefix("@").lowercase()
+        if (userLower.isBlank()) {
+            trySend(emptyList())
+            awaitClose {}
+            return@callbackFlow
+        }
+        val registration = firestore.collection("vanityProducts")
+            .whereEqualTo("userHandle", userLower)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    Log.w("FirestoreFeedService", "Error listening to vanityProducts for $userLower", error)
+                    return@addSnapshotListener
+                }
+                if (snapshot != null) {
+                    val items = snapshot.documents.mapNotNull { doc ->
+                        try {
+                            val zoneStr = doc.getString("zone") ?: "PINPOINT"
+                            val zone = try { FacialZone.valueOf(zoneStr) } catch (_: Exception) { FacialZone.PINPOINT }
+                            ProductTag(
+                                id = doc.getString("id") ?: doc.id,
+                                zone = zone,
+                                xPercent = (doc.getDouble("xPercent") ?: 0.5).toFloat(),
+                                yPercent = (doc.getDouble("yPercent") ?: 0.5).toFloat(),
+                                brand = doc.getString("brand") ?: "",
+                                productName = doc.getString("productName") ?: "",
+                                shadeName = doc.getString("shadeName") ?: "",
+                                shadeHex = doc.getString("shadeHex") ?: "#B5935A",
+                                retailPrice = doc.getDouble("retailPrice") ?: 0.0,
+                                affiliateUrl = doc.getString("affiliateUrl") ?: "https://sephora.com",
+                                muaApproved = doc.getBoolean("muaApproved") ?: true,
+                                techniqueNote = doc.getString("techniqueNote")?.ifBlank { null }
+                            )
+                        } catch (_: Throwable) {
+                            null
+                        }
+                    }
+                    trySend(items)
+                }
+            }
+        awaitClose { registration.remove() }
+    }
+
+    /**
+     * Persist a beauty product to the user's Vanity Shelf in Firestore.
+     */
+    suspend fun saveVanityProductToCloud(userHandle: String, tag: ProductTag) {
+        val userLower = userHandle.trim().removePrefix("@").lowercase()
+        if (userLower.isBlank()) return
+        val slug = "${tag.brand}_${tag.productName}_${tag.shadeName}"
+            .lowercase()
+            .replace(Regex("[^a-z0-9]+"), "_")
+            .take(64)
+        val docId = "${userLower}__${slug}"
+        try {
+            firestore.collection("vanityProducts").document(docId).set(
+                hashMapOf(
+                    "userHandle" to userLower,
+                    "id" to tag.id,
+                    "zone" to tag.zone.name,
+                    "xPercent" to tag.xPercent.toDouble(),
+                    "yPercent" to tag.yPercent.toDouble(),
+                    "brand" to tag.brand,
+                    "productName" to tag.productName,
+                    "shadeName" to tag.shadeName,
+                    "shadeHex" to tag.shadeHex,
+                    "retailPrice" to tag.retailPrice,
+                    "affiliateUrl" to tag.affiliateUrl,
+                    "muaApproved" to tag.muaApproved,
+                    "techniqueNote" to (tag.techniqueNote ?: ""),
+                    "savedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        } catch (t: Throwable) {
+            Log.w("FirestoreFeedService", "Failed to save vanity product $docId", t)
+        }
+    }
+
+    /**
+     * Remove a beauty product from the user's Vanity Shelf in Firestore.
+     */
+    suspend fun removeVanityProductFromCloud(userHandle: String, tag: ProductTag) {
+        val userLower = userHandle.trim().removePrefix("@").lowercase()
+        if (userLower.isBlank()) return
+        val slug = "${tag.brand}_${tag.productName}_${tag.shadeName}"
+            .lowercase()
+            .replace(Regex("[^a-z0-9]+"), "_")
+            .take(64)
+        val docId = "${userLower}__${slug}"
+        try {
+            firestore.collection("vanityProducts").document(docId).delete().await()
+        } catch (t: Throwable) {
+            Log.w("FirestoreFeedService", "Failed to remove vanity product $docId", t)
+        }
+    }
+
+    /**
      * Observe the universal feed of looks published by ALL users in real time.
      * Queries without an index-filtering orderBy so no document is silently excluded;
      * final ordering is delegated to FeedRankingAlgorithm.

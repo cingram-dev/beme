@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Sell
+import com.ingram.beme.domain.model.FacialZone
 import com.ingram.beme.domain.model.ProductTag
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
@@ -256,20 +258,72 @@ fun ExploreTabContent(
 @Composable
 fun VanityTabContent(
     looks: List<LookPost>,
-    onLookClicked: (LookPost) -> Unit,
+    savedProducts: List<ProductTag> = emptyList(),
+    onProductClicked: (ProductTag) -> Unit = {},
+    onRemoveProduct: (ProductTag) -> Unit = {},
+    onLookClicked: (LookPost) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val defaultStaples = remember {
+        listOf(
+            ProductTag(
+                id = "vanity-staple-rare-blush",
+                zone = FacialZone.PINPOINT,
+                xPercent = 0.5f,
+                yPercent = 0.5f,
+                brand = "Rare Beauty",
+                productName = "Soft Pinch Liquid Blush",
+                shadeName = "Joy (Dewy Peach)",
+                shadeHex = "#E88B72",
+                retailPrice = 23.0,
+                affiliateUrl = "https://www.sephora.com/product/rare-beauty-by-selena-gomez-soft-pinch-liquid-blush-P97989778",
+                muaApproved = true,
+                techniqueNote = "Tap one dot high on the apples of the cheeks and blend upward with a damp sponge."
+            ),
+            ProductTag(
+                id = "vanity-staple-nd-bronze",
+                zone = FacialZone.PINPOINT,
+                xPercent = 0.5f,
+                yPercent = 0.5f,
+                brand = "Natasha Denona",
+                productName = "Bronze Eyeshadow Palette",
+                shadeName = "Suntan & Silk Foil",
+                shadeHex = "#B07549",
+                retailPrice = 69.0,
+                affiliateUrl = "https://natashadenona.com/products/bronze-eyeshadow-palette",
+                muaApproved = true,
+                techniqueNote = "Press metallic foil onto the center lid with a fingertip for maximum molten pigment."
+            )
+        )
+    }
+
+    val displayedProducts = remember(savedProducts, defaultStaples) {
+        val seenKeys = mutableSetOf<String>()
+        val merged = mutableListOf<ProductTag>()
+        (savedProducts + defaultStaples).forEach { tag ->
+            val key = "${tag.brand.lowercase()}|${tag.productName.lowercase()}|${tag.shadeName.lowercase()}"
+            if (seenKeys.add(key)) {
+                merged.add(tag)
+            }
+        }
+        merged
+    }
+
+    val userSavedKeys = remember(savedProducts) {
+        savedProducts.map { "${it.brand.lowercase()}|${it.productName.lowercase()}|${it.shadeName.lowercase()}" }.toSet()
+    }
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
             Card(
                 shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(containerColor = SurfaceLow),
-                border = androidx.compose.foundation.BorderStroke(1.dp, BorderSubtle),
+                border = BorderStroke(1.dp, BorderSubtle),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -288,13 +342,13 @@ fun VanityTabContent(
                     Spacer(modifier = Modifier.width(14.dp))
                     Column {
                         Text(
-                            text = "Bespoke Vanity Shelf",
+                            text = "My Vanity Shelf",
                             color = TextPrimary,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "3 Curated Formulations Saved",
+                            text = "${displayedProducts.size} Saved Beauty Products • Tap any item to open",
                             color = TextSecondary,
                             fontSize = 12.sp
                         )
@@ -305,7 +359,7 @@ fun VanityTabContent(
 
         item {
             Text(
-                text = "SAVED BEAUTY HOLY GRAILS",
+                text = "SAVED BEAUTY PRODUCTS",
                 color = ChampagneGold,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
@@ -313,34 +367,77 @@ fun VanityTabContent(
             )
         }
 
-        item {
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = SurfaceLow),
-                border = androidx.compose.foundation.BorderStroke(1.dp, BorderSubtle),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Text(text = "Rare Beauty • Soft Pinch Blush", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    Text(text = "Shade: Joy (Dewy Peach) • $23", color = TextSecondary, fontSize = 12.sp)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(text = "Direct Retailer: Sephora Online Boutique", color = ChampagneGold, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+        items(displayedProducts, key = { "${it.id}_${it.brand}_${it.productName}" }) { product ->
+            val swatchColor = remember(product.shadeHex) {
+                try {
+                    Color(android.graphics.Color.parseColor(product.shadeHex))
+                } catch (_: Exception) {
+                    ChampagneGold
                 }
             }
-        }
+            val prodKey = "${product.brand.lowercase()}|${product.productName.lowercase()}|${product.shadeName.lowercase()}"
+            val isRemovable = userSavedKeys.contains(prodKey)
 
-        item {
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = SurfaceLow),
-                border = androidx.compose.foundation.BorderStroke(1.dp, BorderSubtle),
-                modifier = Modifier.fillMaxWidth()
+                border = BorderStroke(1.dp, BorderSubtle),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onProductClicked(product) }
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Text(text = "Natasha Denona • Bronze Palette", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    Text(text = "Shade: Suntan & Silk Foil • $69", color = TextSecondary, fontSize = 12.sp)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(text = "Direct Retailer: Brand Boutique Direct", color = ChampagneGold, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(swatchColor)
+                            .border(2.dp, ChampagneGold, CircleShape)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "${product.brand} • ${product.productName}",
+                            color = TextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Shade: ${product.shadeName} • $${product.retailPrice.toInt()}",
+                            color = TextSecondary,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Open Product Page",
+                            color = ChampagneGold,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    if (isRemovable) {
+                        IconButton(
+                            onClick = { onRemoveProduct(product) },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Remove from Vanity",
+                                tint = TextMuted,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -463,6 +560,8 @@ fun InboxTabContent(
     }
 }
 
+private enum class ProfileGridTab { POSTS, SAVED }
+
 @Composable
 fun ProfileTabContent(
     name: String,
@@ -470,13 +569,22 @@ fun ProfileTabContent(
     email: String = "",
     isMUA: Boolean,
     userPosts: List<LookPost>,
+    savedPosts: List<LookPost> = emptyList(),
     followersCount: Int,
     followingCount: Int = 0,
     likesCount: Int = 0,
+    followedHandles: Set<String> = emptySet(),
     onCheckUsernameAvailable: suspend (candidateUsername: String) -> Pair<Boolean, String?> = { true to null },
     onUpdateProfileName: suspend (newDisplayName: String, newUsername: String) -> Pair<Boolean, String?> = { _, _ -> true to null },
     onEditPost: (postId: String, newTitle: String, newCaption: String, newLocation: String, newTags: List<ProductTag>) -> Unit,
     onDeletePost: (postId: String) -> Unit,
+    onTagClicked: (ProductTag) -> Unit = {},
+    onViewAllTags: (LookPost) -> Unit = {},
+    onLikeClicked: (LookPost) -> Unit = {},
+    onSaveToVanityClicked: (LookPost) -> Unit = {},
+    onCommentsClicked: (LookPost) -> Unit = {},
+    onFollowToggle: (targetHandle: String, willFollow: Boolean) -> Unit = { _, _ -> },
+    onCreatorClicked: (creatorHandle: String) -> Unit = {},
     onOpenPostCreator: () -> Unit = {},
     onSignOut: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -484,7 +592,90 @@ fun ProfileTabContent(
     var editingPost by remember { mutableStateOf<LookPost?>(null) }
     var deletingPost by remember { mutableStateOf<LookPost?>(null) }
     var isEditingName by remember { mutableStateOf(false) }
+    var activeGridTab by remember { mutableStateOf(ProfileGridTab.POSTS) }
+    var viewingSavedPostId by remember { mutableStateOf<String?>(null) }
     val cleanHandle = remember(handle) { handle.trim().removePrefix("@") }
+    val myHandleLower = remember(cleanHandle) { cleanHandle.lowercase() }
+
+    val viewingSavedPost = remember(savedPosts, viewingSavedPostId) {
+        viewingSavedPostId?.let { id -> savedPosts.firstOrNull { it.id == id } }
+    }
+
+    BackHandler(enabled = viewingSavedPost != null) {
+        viewingSavedPostId = null
+    }
+
+    if (viewingSavedPost != null) {
+        val authorClean = viewingSavedPost.artistHandle.trim().removePrefix("@")
+        val authorLower = authorClean.lowercase()
+        val isOwnPost = myHandleLower.isNotBlank() && authorLower == myHandleLower
+        val isFollowing = followedHandles.contains(authorLower)
+
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .background(NeutralAlabaster)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = { viewingSavedPostId = null }) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back to Saved Posts",
+                        tint = TextPrimary
+                    )
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = authorClean,
+                        color = TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "SAVED POST",
+                        color = ChampagneGold,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.2.sp
+                    )
+                }
+            }
+            HorizontalDivider(color = BorderSubtle)
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                InteractiveLookCard(
+                    post = viewingSavedPost,
+                    onTagClicked = onTagClicked,
+                    onViewAllTags = { onViewAllTags(viewingSavedPost) },
+                    onLikeClicked = { onLikeClicked(viewingSavedPost) },
+                    onSaveToVanityClicked = { onSaveToVanityClicked(viewingSavedPost) },
+                    onCommentsClicked = { onCommentsClicked(viewingSavedPost) },
+                    showFollowButton = !isOwnPost && authorClean.isNotBlank(),
+                    isFollowing = isFollowing,
+                    onFollowToggle = { onFollowToggle(authorClean, !isFollowing) },
+                    onCreatorClicked = {
+                        viewingSavedPostId = null
+                        onCreatorClicked(authorClean)
+                    }
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
+        return
+    }
 
     val initials = remember(name, handle) {
         val nameWords = name.trim().split("\\s+".toRegex()).filter { it.isNotBlank() }
@@ -697,17 +888,21 @@ fun ProfileTabContent(
             Spacer(modifier = Modifier.height(18.dp))
         }
 
-        // ─── INSTAGRAM-STYLE GRID TAB BAR ───────────────────────────────────
+        // ─── INSTAGRAM-STYLE GRID TAB BAR (POSTS | SAVED) ──────────────────
         item {
             Column(modifier = Modifier.fillMaxWidth()) {
                 HorizontalDivider(color = BorderSubtle)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center
+                    horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
+                    // POSTS Tab
+                    val isPostsSelected = activeGridTab == ProfileGridTab.POSTS
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.width(120.dp)
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { activeGridTab = ProfileGridTab.POSTS }
                     ) {
                         Row(
                             modifier = Modifier.padding(vertical = 10.dp),
@@ -717,12 +912,12 @@ fun ProfileTabContent(
                             Icon(
                                 imageVector = Icons.Default.GridOn,
                                 contentDescription = "Posts Grid",
-                                tint = TextPrimary,
-                                modifier = Modifier.size(20.dp)
+                                tint = if (isPostsSelected) TextPrimary else TextMuted,
+                                modifier = Modifier.size(19.dp)
                             )
                             Text(
                                 text = "POSTS (${userPosts.size})",
-                                color = TextPrimary,
+                                color = if (isPostsSelected) TextPrimary else TextMuted,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.sp
@@ -732,7 +927,42 @@ fun ProfileTabContent(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(2.dp)
-                                .background(ChampagneGold)
+                                .background(if (isPostsSelected) ChampagneGold else Color.Transparent)
+                        )
+                    }
+
+                    // SAVED Tab
+                    val isSavedSelected = activeGridTab == ProfileGridTab.SAVED
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { activeGridTab = ProfileGridTab.SAVED }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Bookmark,
+                                contentDescription = "Saved Posts",
+                                tint = if (isSavedSelected) TextPrimary else TextMuted,
+                                modifier = Modifier.size(19.dp)
+                            )
+                            Text(
+                                text = "SAVED (${savedPosts.size})",
+                                color = if (isSavedSelected) TextPrimary else TextMuted,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(2.dp)
+                                .background(if (isSavedSelected) ChampagneGold else Color.Transparent)
                         )
                     }
                 }
@@ -740,8 +970,9 @@ fun ProfileTabContent(
             }
         }
 
-        // ─── EDGE-TO-EDGE 3-COLUMN INSTAGRAM PHOTO GRID ─────────────────────
-        if (userPosts.isEmpty()) {
+        // ─── EDGE-TO-EDGE 3-COLUMN PHOTO GRID (POSTS OR SAVED) ─────────────
+        val displayedGridPosts = if (activeGridTab == ProfileGridTab.POSTS) userPosts else savedPosts
+        if (displayedGridPosts.isEmpty()) {
             item {
                 Card(
                     shape = RoundedCornerShape(16.dp),
@@ -758,7 +989,11 @@ fun ProfileTabContent(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "No posts published yet.\nTap 'Post Look' above to share your first look!",
+                            text = if (activeGridTab == ProfileGridTab.POSTS) {
+                                "No posts published yet.\nTap 'Post Look' above to share your first look!"
+                            } else {
+                                "No saved posts yet.\nTap 'Save to Vanity' on any post in the feed to save it here."
+                            },
                             color = TextMuted,
                             fontSize = 12.sp,
                             textAlign = TextAlign.Center
@@ -767,8 +1002,8 @@ fun ProfileTabContent(
                 }
             }
         } else {
-            val postRows = userPosts.chunked(3)
-            items(postRows.size, key = { rowIndex -> "grid_row_${rowIndex}_${postRows[rowIndex].first().id}" }) { rowIndex ->
+            val postRows = displayedGridPosts.chunked(3)
+            items(postRows.size, key = { rowIndex -> "${activeGridTab.name}_row_${rowIndex}_${postRows[rowIndex].first().id}" }) { rowIndex ->
                 val rowPosts = postRows[rowIndex]
                 Row(
                     modifier = Modifier
@@ -781,7 +1016,13 @@ fun ProfileTabContent(
                             val post = rowPosts[col]
                             ProfileGridTile(
                                 post = post,
-                                onClick = { editingPost = post },
+                                onClick = {
+                                    if (activeGridTab == ProfileGridTab.POSTS) {
+                                        editingPost = post
+                                    } else {
+                                        viewingSavedPostId = post.id
+                                    }
+                                },
                                 modifier = Modifier
                                     .weight(1f)
                                     .aspectRatio(0.8f)
@@ -958,6 +1199,7 @@ private fun EditPostDialog(
     var editLocation by remember(post.id) { mutableStateOf(post.location ?: "") }
     val editedTags = remember(post.id) { mutableStateListOf<ProductTag>().apply { addAll(post.tags) } }
     var isAddingTag by remember { mutableStateOf(false) }
+    var editingTag by remember { mutableStateOf<ProductTag?>(null) }
     var isDraggingPin by remember { mutableStateOf(false) }
     var pendingPinX by remember { mutableFloatStateOf(0.5f) }
     var pendingPinY by remember { mutableFloatStateOf(0.5f) }
@@ -1114,42 +1356,10 @@ private fun EditPostDialog(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // Location Input
-                    OutlinedTextField(
+                    // Live Location Autocomplete Input
+                    LocationAutocompleteField(
                         value = editLocation,
-                        onValueChange = { editLocation = it },
-                        singleLine = true,
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.Place,
-                                contentDescription = null,
-                                tint = ChampagneGold,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        },
-                        trailingIcon = {
-                            if (editLocation.isNotBlank()) {
-                                IconButton(onClick = { editLocation = "" }) {
-                                    Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = "Clear Location",
-                                        tint = TextMuted,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
-                        },
-                        label = { Text("Location", color = TextMuted) },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = TextPrimary,
-                            unfocusedTextColor = TextPrimary,
-                            focusedBorderColor = ChampagneGold,
-                            unfocusedBorderColor = BorderSubtle,
-                            focusedContainerColor = SurfaceLow,
-                            unfocusedContainerColor = SurfaceLow
-                        ),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        onValueChange = { editLocation = it }
                     )
 
                     Spacer(modifier = Modifier.height(18.dp))
@@ -1207,7 +1417,9 @@ private fun EditPostDialog(
                                     shape = RoundedCornerShape(14.dp),
                                     colors = CardDefaults.cardColors(containerColor = SurfaceLow),
                                     border = BorderStroke(1.dp, BorderSubtle),
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { editingTag = tag }
                                 ) {
                                     Row(
                                         modifier = Modifier
@@ -1236,9 +1448,20 @@ private fun EditPostDialog(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
-                                                text = "${tag.shadeName} • $${tag.retailPrice.toInt()}",
+                                                text = "${tag.shadeName} • $${tag.retailPrice.toInt()} • Tap to edit",
                                                 color = TextMuted,
                                                 fontSize = 11.sp
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { editingTag = tag },
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Edit,
+                                                contentDescription = "Edit Tag",
+                                                tint = ChampagneGold,
+                                                modifier = Modifier.size(17.dp)
                                             )
                                         }
                                         IconButton(
@@ -1264,7 +1487,7 @@ private fun EditPostDialog(
                     Button(
                         onClick = {
                             onSave(
-                                editTitle.trim().ifBlank { post.title },
+                                editTitle.trim(),
                                 editCaption.trim(),
                                 editLocation.trim(),
                                 editedTags.toList()
@@ -1298,6 +1521,22 @@ private fun EditPostDialog(
             onTagCreated = { newTag ->
                 editedTags.add(newTag)
                 isAddingTag = false
+            }
+        )
+    }
+
+    editingTag?.let { tagToEdit ->
+        CreateProductTagDialog(
+            initialXPercent = tagToEdit.xPercent,
+            initialYPercent = tagToEdit.yPercent,
+            existingTag = tagToEdit,
+            onDismiss = { editingTag = null },
+            onTagCreated = { updatedTag ->
+                val idx = editedTags.indexOfFirst { it.id == tagToEdit.id }
+                if (idx != -1) {
+                    editedTags[idx] = updatedTag
+                }
+                editingTag = null
             }
         )
     }

@@ -40,6 +40,16 @@ service cloud.firestore {
       allow read, create, update, delete: if true;
     }
 
+    // Saved Posts per User (Profile Saved Tab)
+    match /savedPosts/{savedId} {
+      allow read, create, update, delete: if true;
+    }
+
+    // Saved Vanity Shelf Products per User
+    match /vanityProducts/{itemId} {
+      allow read, create, update, delete: if true;
+    }
+
     // Verified Cosmetics Catalog
     match /products/{productId} {
       allow read: if true;

@@ -8,6 +8,11 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroidSize
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,11 +21,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Favorite
@@ -185,26 +193,92 @@ fun InteractiveLookCard(
                 }
             }
 
-            // 2. Interactive Photo Container with Floating Hotspot Pins
+            // 2. Interactive Photo Container with Pinch-to-Zoom & Floating Hotspot Pins
+            var targetZoom by remember { mutableFloatStateOf(1f) }
+            var targetPan by remember { mutableStateOf(Offset.Zero) }
+            var isPinching by remember { mutableStateOf(false) }
+
+            val animatedZoom by animateFloatAsState(
+                targetValue = targetZoom,
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                label = "post_zoom"
+            )
+            val animatedPanX by animateFloatAsState(
+                targetValue = targetPan.x,
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                label = "post_pan_x"
+            )
+            val animatedPanY by animateFloatAsState(
+                targetValue = targetPan.y,
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                label = "post_pan_y"
+            )
+
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(post.imageAspectRatio)
+                    .zIndex(if (isPinching || animatedZoom > 1.01f) 10f else 0f)
                     .background(Color.Black)
+                    .pointerInput(post.id) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            var zooming = false
+                            do {
+                                val event = awaitPointerEvent()
+                                val pressedCount = event.changes.count { it.pressed }
+                                if (pressedCount >= 2) {
+                                    zooming = true
+                                    isPinching = true
+                                    val zoomChange = event.calculateZoom()
+                                    val panChange = event.calculatePan()
+                                    val newZoom = (targetZoom * zoomChange).coerceIn(1f, 3.5f)
+                                    val maxOffsetX = (size.width * (newZoom - 1f)) / 2f
+                                    val maxOffsetY = (size.height * (newZoom - 1f)) / 2f
+                                    targetZoom = newZoom
+                                    targetPan = if (newZoom > 1f) {
+                                        Offset(
+                                            x = (targetPan.x + panChange.x).coerceIn(-maxOffsetX, maxOffsetX),
+                                            y = (targetPan.y + panChange.y).coerceIn(-maxOffsetY, maxOffsetY)
+                                        )
+                                    } else {
+                                        Offset.Zero
+                                    }
+                                    event.changes.forEach { it.consume() }
+                                } else if (zooming) {
+                                    // Fingers releasing after pinch -> spring smoothly back to 1x
+                                    break
+                                }
+                            } while (event.changes.any { it.pressed })
+
+                            if (zooming) {
+                                targetZoom = 1f
+                                targetPan = Offset.Zero
+                                isPinching = false
+                            }
+                        }
+                    }
             ) {
                 val containerWidth = maxWidth
                 val containerHeight = maxHeight
 
-                // High-resolution photo rendering via Coil with remembered request
+                // High-resolution photo rendering via Coil with smooth pinch-to-zoom layer
                 AsyncImage(
                     model = photoRequest,
                     contentDescription = post.title,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = animatedZoom
+                            scaleY = animatedZoom
+                            translationX = animatedPanX
+                            translationY = animatedPanY
+                        }
                 )
 
-                // Overlay Glowing Hotspot Pins
-                if (showPins && post.tags.isNotEmpty()) {
+                // Overlay Glowing Hotspot Pins (hidden temporarily while pinching to zoom)
+                if (showPins && !isPinching && post.tags.isNotEmpty()) {
                     post.tags.forEach { tag ->
                         val flipLeft = tag.xPercent > 0.62f
                         PulsingProductPin(
@@ -323,13 +397,34 @@ fun InteractiveLookCard(
                 }
             }
 
-            Text(
-                text = post.caption,
-                color = TextSecondary,
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
-            )
+            val trimmedTitle = post.title.trim()
+            val trimmedCaption = post.caption.trim()
+            if (trimmedTitle.isNotEmpty() || trimmedCaption.isNotEmpty()) {
+                Column(
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
+                ) {
+                    if (trimmedTitle.isNotEmpty()) {
+                        Text(
+                            text = trimmedTitle,
+                            color = TextPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            lineHeight = 20.sp
+                        )
+                    }
+                    if (trimmedTitle.isNotEmpty() && trimmedCaption.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                    }
+                    if (trimmedCaption.isNotEmpty()) {
+                        Text(
+                            text = trimmedCaption,
+                            color = TextSecondary,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp
+                        )
+                    }
+                }
+            }
         }
     }
 }

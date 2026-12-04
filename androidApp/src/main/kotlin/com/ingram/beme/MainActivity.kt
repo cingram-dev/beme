@@ -141,6 +141,87 @@ class MainActivity : ComponentActivity() {
                 edgeSet.toList()
             }
 
+            // Real-time cloud Saved Posts + Saved Vanity Products for current user
+            val cloudSavedLookIds by remember(myHandleLower) {
+                firestoreFeedService.observeSavedLookIds(myHandleLower)
+            }.collectAsState(initial = emptySet())
+            val localSavedOverrides = remember(myHandleLower) { mutableStateMapOf<String, Boolean>() }
+
+            val effectiveSavedLookIds = remember(cloudSavedLookIds, localSavedOverrides.toMap(), savedLookIds.toList()) {
+                val set = (cloudSavedLookIds + savedLookIds).toMutableSet()
+                localSavedOverrides.forEach { (lookId, isSaved) ->
+                    if (isSaved) set.add(lookId) else set.remove(lookId)
+                }
+                set.toSet()
+            }
+
+            val cloudVanityProducts by remember(myHandleLower) {
+                firestoreFeedService.observeVanityProducts(myHandleLower)
+            }.collectAsState(initial = emptyList())
+            val localVanityProducts = remember(myHandleLower) { mutableStateListOf<ProductTag>() }
+            val removedVanityKeys = remember(myHandleLower) { mutableStateListOf<String>() }
+
+            val effectiveVanityProducts = remember(cloudVanityProducts, localVanityProducts.toList(), removedVanityKeys.toList()) {
+                val seen = mutableSetOf<String>()
+                val merged = mutableListOf<ProductTag>()
+                (localVanityProducts + cloudVanityProducts).forEach { tag ->
+                    val key = "${tag.brand.lowercase()}|${tag.productName.lowercase()}|${tag.shadeName.lowercase()}"
+                    if (!removedVanityKeys.contains(key) && seen.add(key)) {
+                        merged.add(tag)
+                    }
+                }
+                merged
+            }
+
+            val handleToggleSavePost: (LookPost) -> Unit = { look ->
+                val willSave = !effectiveSavedLookIds.contains(look.id)
+                localSavedOverrides[look.id] = willSave
+                if (willSave) {
+                    if (!savedLookIds.contains(look.id)) savedLookIds.add(look.id)
+                } else {
+                    savedLookIds.remove(look.id)
+                }
+                scope.launch {
+                    repository.toggleSaveToVanity(look.id)
+                    firestoreFeedService.toggleSavedPostInCloud(currentUserHandle, look.id, willSave)
+                }
+                Toast.makeText(
+                    this@MainActivity,
+                    if (willSave) "Saved to Profile" else "Removed from Saved",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+
+            val handleAddProductToVanity: (ProductTag) -> Unit = { tag ->
+                val key = "${tag.brand.lowercase()}|${tag.productName.lowercase()}|${tag.shadeName.lowercase()}"
+                removedVanityKeys.remove(key)
+                if (localVanityProducts.none { "${it.brand.lowercase()}|${it.productName.lowercase()}|${it.shadeName.lowercase()}" == key }) {
+                    localVanityProducts.add(0, tag)
+                }
+                scope.launch {
+                    firestoreFeedService.saveVanityProductToCloud(currentUserHandle, tag)
+                }
+                Toast.makeText(
+                    this@MainActivity,
+                    "${tag.brand} ${tag.productName} saved to Vanity Shelf",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+
+            val handleRemoveProductFromVanity: (ProductTag) -> Unit = { tag ->
+                val key = "${tag.brand.lowercase()}|${tag.productName.lowercase()}|${tag.shadeName.lowercase()}"
+                if (!removedVanityKeys.contains(key)) removedVanityKeys.add(key)
+                localVanityProducts.removeAll { "${it.brand.lowercase()}|${it.productName.lowercase()}|${it.shadeName.lowercase()}" == key }
+                scope.launch {
+                    firestoreFeedService.removeVanityProductFromCloud(currentUserHandle, tag)
+                }
+                Toast.makeText(
+                    this@MainActivity,
+                    "Removed ${tag.productName} from Vanity",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+
             val followedHandles = remember(effectiveFollowEdges, myHandleLower) {
                 if (myHandleLower.isBlank()) emptySet()
                 else effectiveFollowEdges.filter { it.first == myHandleLower }.map { it.second }.toSet()
@@ -249,7 +330,7 @@ class MainActivity : ComponentActivity() {
                 cloudLooks,
                 localFeedItems,
                 likedLookIds.toList(),
-                savedLookIds.toList()
+                effectiveSavedLookIds
             ) {
                 val cloudIds = cloudLooks.map { it.id }.toSet()
                 val localLooksToInclude = if (cloudLooks.isEmpty()) {
@@ -264,9 +345,16 @@ class MainActivity : ComponentActivity() {
                 (cloudLooks + localLooksToInclude).map { post ->
                     post.copy(
                         isLikedByMe = likedLookIds.contains(post.id) || post.isLikedByMe,
-                        isSavedToVanity = savedLookIds.contains(post.id) || post.isSavedToVanity
+                        isSavedToVanity = effectiveSavedLookIds.contains(post.id)
                     )
                 }
+            }
+
+            val savedPosts = remember(allUniversalLooks, effectiveSavedLookIds) {
+                allUniversalLooks
+                    .filter { effectiveSavedLookIds.contains(it.id) }
+                    .distinctBy { it.id }
+                    .sortedByDescending { it.timestampMs }
             }
 
             val feedItems = remember(
@@ -394,9 +482,10 @@ class MainActivity : ComponentActivity() {
                                                 imageUrl = imageUri,
                                                 imageAspectRatio = aspectRatio,
                                                 timestampMs = System.currentTimeMillis(),
-                                                likesCount = 1,
+                                                likesCount = 0,
                                                 commentsCount = 0,
                                                 bookmarksCount = 0,
+                                                isLikedByMe = false,
                                                 tags = tags
                                             )
                                             // Immediate local optimistic update
@@ -606,18 +695,7 @@ class MainActivity : ComponentActivity() {
                                                     firestoreFeedService.toggleLikeInCloud(look.id, willLike)
                                                 }
                                             },
-                                            onSaveToVanityClicked = { look ->
-                                                val willSave = !savedLookIds.contains(look.id)
-                                                if (willSave) savedLookIds.add(look.id) else savedLookIds.remove(look.id)
-                                                scope.launch {
-                                                    repository.toggleSaveToVanity(look.id)
-                                                    Toast.makeText(
-                                                        this@MainActivity,
-                                                        if (!willSave) "Removed from Vanity" else "Saved to Vanity Shelf",
-                                                        Toast.LENGTH_SHORT
-                                                    ).show()
-                                                }
-                                            },
+                                            onSaveToVanityClicked = handleToggleSavePost,
                                             onCommentsClicked = { look -> activeCommentsLook = look }
                                         )
                                     } else if (isProfileOpen) {
@@ -627,9 +705,28 @@ class MainActivity : ComponentActivity() {
                                             email = currentUserEmail,
                                             isMUA = isMUAUser,
                                             userPosts = userPosts,
+                                            savedPosts = savedPosts,
                                             followersCount = myFollowersCount,
                                             followingCount = myFollowingCount,
                                             likesCount = userPosts.sumOf { it.likesCount },
+                                            followedHandles = followedHandles,
+                                            onTagClicked = { tag -> selectedProductTag = tag },
+                                            onViewAllTags = { look -> activeSheetLook = look },
+                                            onLikeClicked = { look ->
+                                                val willLike = !likedLookIds.contains(look.id)
+                                                if (willLike) likedLookIds.add(look.id) else likedLookIds.remove(look.id)
+                                                scope.launch {
+                                                    repository.toggleLikeLook(look.id)
+                                                    firestoreFeedService.toggleLikeInCloud(look.id, willLike)
+                                                }
+                                            },
+                                            onSaveToVanityClicked = handleToggleSavePost,
+                                            onCommentsClicked = { look -> activeCommentsLook = look },
+                                            onFollowToggle = handleFollowToggle,
+                                            onCreatorClicked = { creatorHandle ->
+                                                isProfileOpen = false
+                                                viewingCreatorHandle = creatorHandle
+                                            },
                                             onCheckUsernameAvailable = { candidate ->
                                                 firestoreFeedService.checkUsernameAvailable(
                                                     candidateUsername = candidate,
@@ -772,18 +869,7 @@ class MainActivity : ComponentActivity() {
                                                                 firestoreFeedService.toggleLikeInCloud(look.id, willLike)
                                                             }
                                                         },
-                                                        onSaveToVanityClicked = { look ->
-                                                            val willSave = !savedLookIds.contains(look.id)
-                                                            if (willSave) savedLookIds.add(look.id) else savedLookIds.remove(look.id)
-                                                            scope.launch {
-                                                                repository.toggleSaveToVanity(look.id)
-                                                                Toast.makeText(
-                                                                    this@MainActivity,
-                                                                    if (!willSave) "Removed from Vanity" else "Saved to Vanity Shelf",
-                                                                    Toast.LENGTH_SHORT
-                                                                ).show()
-                                                            }
-                                                        },
+                                                        onSaveToVanityClicked = handleToggleSavePost,
                                                         onCommentsClicked = { look ->
                                                             activeCommentsLook = look
                                                         },
@@ -845,18 +931,7 @@ class MainActivity : ComponentActivity() {
                                                             firestoreFeedService.toggleLikeInCloud(look.id, willLike)
                                                         }
                                                     },
-                                                    onSaveToVanityClicked = { look ->
-                                                        val willSave = !savedLookIds.contains(look.id)
-                                                        if (willSave) savedLookIds.add(look.id) else savedLookIds.remove(look.id)
-                                                        scope.launch {
-                                                            repository.toggleSaveToVanity(look.id)
-                                                            Toast.makeText(
-                                                                this@MainActivity,
-                                                                if (!willSave) "Removed from Vanity" else "Saved to Vanity Shelf",
-                                                                Toast.LENGTH_SHORT
-                                                            ).show()
-                                                        }
-                                                    },
+                                                    onSaveToVanityClicked = handleToggleSavePost,
                                                     onCommentsClicked = { look ->
                                                         activeCommentsLook = look
                                                     },
@@ -875,6 +950,9 @@ class MainActivity : ComponentActivity() {
                                             BeMeTab.VANITY -> {
                                                 VanityTabContent(
                                                     looks = allUniversalLooks,
+                                                    savedProducts = effectiveVanityProducts,
+                                                    onProductClicked = { tag -> selectedProductTag = tag },
+                                                    onRemoveProduct = handleRemoveProductFromVanity,
                                                     onLookClicked = { activeSheetLook = it }
                                                 )
                                             }
@@ -964,13 +1042,7 @@ class MainActivity : ComponentActivity() {
                             onBuyDirect = { tag ->
                                 selectedProductTag = tag
                             },
-                            onAddToVanity = { tag ->
-                                Toast.makeText(
-                                    this@MainActivity,
-                                    "${tag.productName} added to Vanity Shelf",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
+                            onAddToVanity = handleAddProductToVanity
                         )
                     }
                 }
@@ -986,13 +1058,7 @@ class MainActivity : ComponentActivity() {
                         ProductDetailPage(
                             tag = tag,
                             onClose = { selectedProductTag = null },
-                            onAddToVanity = { savedTag ->
-                                Toast.makeText(
-                                    this@MainActivity,
-                                    "${savedTag.brand} ${savedTag.productName} saved to Vanity Shelf",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
+                            onAddToVanity = handleAddProductToVanity
                         )
                     }
                 }

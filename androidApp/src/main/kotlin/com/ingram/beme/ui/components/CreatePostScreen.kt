@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Crop
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -114,6 +115,7 @@ fun CreatePostScreen(
     // Formulation Tagging State - starts completely empty with no pre-tagged products
     val selectedTags = remember { mutableStateListOf<ProductTag>() }
     var isAddingCustomTag by remember { mutableStateOf(false) }
+    var editingTag by remember { mutableStateOf<ProductTag?>(null) }
     var pendingPinX by remember { mutableFloatStateOf(0.5f) }
     var pendingPinY by remember { mutableFloatStateOf(0.5f) }
 
@@ -142,6 +144,7 @@ fun CreatePostScreen(
     // System Back button navigates within Create Post stages before dismissing
     BackHandler {
         when {
+            editingTag != null -> editingTag = null
             isAddingCustomTag -> isAddingCustomTag = false
             isCroppedConfirmed -> isCroppedConfirmed = false
             else -> onDismiss()
@@ -683,151 +686,12 @@ fun CreatePostScreen(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    // Location Input with Google Suggestions
-                    val googleLocations = remember {
-                        listOf(
-                            "Paris, France",
-                            "Paris Haute Couture Week, Paris, France",
-                            "Milan Fashion Week, Milan, Italy",
-                            "New York Fashion Week, New York, NY",
-                            "London Fashion Week, London, United Kingdom",
-                            "Beverly Hills, CA, USA",
-                            "Fifth Avenue, New York, NY",
-                            "Champs-Élysées, Paris, France",
-                            "SoHo Studio, New York, NY",
-                            "Tokyo, Japan",
-                            "Ginza, Tokyo, Japan",
-                            "Miami Beach, FL, USA",
-                            "Dubai, United Arab Emirates",
-                            "Cannes, France",
-                            "Tribeca, New York, NY",
-                            "West Hollywood, Los Angeles, CA",
-                            "Rodeo Drive, Beverly Hills, CA",
-                            "Place Vendôme, Paris, France",
-                            "Seoul, South Korea",
-                            "Gangnam District, Seoul, South Korea",
-                            "Sydney, Australia",
-                            "Toronto, Canada",
-                            "Rome, Italy",
-                            "Madrid, Spain"
-                        )
-                    }
-                    val locationSuggestions = remember(location) {
-                        if (location.trim().length >= 1) {
-                            googleLocations.filter {
-                                it.contains(location.trim(), ignoreCase = true) && !it.equals(location.trim(), ignoreCase = true)
-                            }.take(4)
-                        } else {
-                            emptyList()
-                        }
-                    }
-
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        OutlinedTextField(
-                            value = location,
-                            onValueChange = {
-                                location = it
-                                isLocationFocused = true
-                            },
-                            singleLine = true,
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.Place,
-                                    contentDescription = null,
-                                    tint = ChampagneGold,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            },
-                            trailingIcon = {
-                                if (location.isNotBlank()) {
-                                    IconButton(onClick = { location = "" }) {
-                                        Icon(
-                                            imageVector = Icons.Default.Close,
-                                            contentDescription = "Clear",
-                                            tint = TextMuted,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
-                            },
-                            label = { Text("Location", color = TextMuted) },
-                            placeholder = { Text("Start typing city or venue...", color = TextMuted.copy(alpha = 0.5f)) },
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = TextPrimary,
-                                unfocusedTextColor = TextPrimary,
-                                focusedBorderColor = ChampagneGold,
-                                unfocusedBorderColor = BorderSubtle,
-                                focusedContainerColor = SurfaceLow,
-                                unfocusedContainerColor = SurfaceLow
-                            ),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .onFocusChanged { isLocationFocused = it.isFocused }
-                        )
-
-                        if (isLocationFocused && locationSuggestions.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Card(
-                                shape = RoundedCornerShape(12.dp),
-                                colors = CardDefaults.cardColors(containerColor = SurfaceLow),
-                                border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.5f)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "SUGGESTED LOCATIONS",
-                                            color = ChampagneGold,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            letterSpacing = 1.sp
-                                        )
-                                    }
-                                    HorizontalDivider(color = BorderSubtle.copy(alpha = 0.5f))
-
-                                    locationSuggestions.forEachIndexed { index, suggestion ->
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clickable {
-                                                    location = suggestion
-                                                    isLocationFocused = false
-                                                    keyboardController?.hide()
-                                                }
-                                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Place,
-                                                contentDescription = null,
-                                                tint = ChampagneGold,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(10.dp))
-                                            Text(
-                                                text = suggestion,
-                                                color = TextPrimary,
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.Medium
-                                            )
-                                        }
-                                        if (index < locationSuggestions.size - 1) {
-                                            HorizontalDivider(
-                                                color = BorderSubtle.copy(alpha = 0.3f),
-                                                modifier = Modifier.padding(horizontal = 12.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    // Live Location Autocomplete Input
+                    LocationAutocompleteField(
+                        value = location,
+                        onValueChange = { location = it },
+                        onFocusChanged = { isLocationFocused = it }
+                    )
 
                     Spacer(modifier = Modifier.height(18.dp))
 
@@ -901,7 +765,9 @@ fun CreatePostScreen(
                                     shape = RoundedCornerShape(14.dp),
                                     colors = CardDefaults.cardColors(containerColor = SurfaceLow),
                                     border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.6f)),
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { editingTag = tag }
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(12.dp),
@@ -930,11 +796,23 @@ fun CreatePostScreen(
                                                 fontWeight = FontWeight.Bold
                                             )
                                             Text(
-                                                text = "${tag.shadeName} • $${tag.retailPrice.toInt()}",
+                                                text = "${tag.shadeName} • $${tag.retailPrice.toInt()} • Tap to edit",
                                                 color = TextMuted,
                                                 fontSize = 11.sp
                                             )
                                         }
+                                        IconButton(
+                                            onClick = { editingTag = tag },
+                                            modifier = Modifier.size(28.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Edit,
+                                                contentDescription = "Edit Tag",
+                                                tint = ChampagneGold,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(4.dp))
                                         IconButton(
                                             onClick = { selectedTags.remove(tag) },
                                             modifier = Modifier.size(28.dp)
@@ -957,7 +835,7 @@ fun CreatePostScreen(
                     // Primary Post Button
                     Button(
                         onClick = {
-                            val resolvedTitle = title.trim().ifBlank { "New Look" }
+                            val resolvedTitle = title.trim()
                             val resolvedCaption = caption.trim()
                             val finalUri = croppedImageResultUri
                                 ?: activeImageSource?.toString() ?: ""
@@ -1000,6 +878,23 @@ fun CreatePostScreen(
                 selectedTags.add(newTag)
                 isAddingCustomTag = false
                 Toast.makeText(context, "Added tag: ${newTag.productName}", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
+    editingTag?.let { tagToEdit ->
+        CreateProductTagDialog(
+            initialXPercent = tagToEdit.xPercent,
+            initialYPercent = tagToEdit.yPercent,
+            existingTag = tagToEdit,
+            onDismiss = { editingTag = null },
+            onTagCreated = { updatedTag ->
+                val idx = selectedTags.indexOfFirst { it.id == tagToEdit.id }
+                if (idx != -1) {
+                    selectedTags[idx] = updatedTag
+                }
+                editingTag = null
+                Toast.makeText(context, "Updated tag: ${updatedTag.productName}", Toast.LENGTH_SHORT).show()
             }
         )
     }
