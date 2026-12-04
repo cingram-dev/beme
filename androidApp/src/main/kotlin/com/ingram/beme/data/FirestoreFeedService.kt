@@ -182,6 +182,40 @@ class FirestoreFeedService(private val context: Context) {
     }
 
     /**
+     * Self-healing backfill: if any cloud look still has a local file:// imageUrl from an older build
+     * AND that file exists on THIS device, upload/encode it to the cloud and patch the Firestore doc
+     * so all other users immediately see the real photo without requiring a repost.
+     */
+    suspend fun backfillLocalPhotosToCloud(posts: List<LookPost>) {
+        for (post in posts) {
+            val url = post.imageUrl
+            if (url.startsWith("file:") || url.startsWith("/")) {
+                val bytes = readBytesFromLocalUri(url) ?: continue
+                if (bytes.isEmpty()) continue
+                var newCloudUrl: String? = null
+                try {
+                    val storageRef = storage.reference.child("looks/${post.id}.jpg")
+                    val metadata = StorageMetadata.Builder().setContentType("image/jpeg").build()
+                    storageRef.putBytes(bytes, metadata).await()
+                    newCloudUrl = storageRef.downloadUrl.await().toString()
+                } catch (_: Throwable) {
+                    newCloudUrl = compressToFirestoreDataUri(bytes)
+                }
+                if (!newCloudUrl.isNullOrBlank()) {
+                    try {
+                        firestore.collection("looks").document(post.id)
+                            .update("imageUrl", newCloudUrl)
+                            .await()
+                        Log.d("FirestoreFeedService", "Backfilled cloud photo for ${post.id}")
+                    } catch (t: Throwable) {
+                        Log.w("FirestoreFeedService", "Failed to backfill photo for ${post.id}", t)
+                    }
+                }
+            }
+        }
+    }
+
+    /**
      * Update an existing look's title, caption, location, and tags in Firestore.
      */
     suspend fun updateLookInCloud(

@@ -3,6 +3,7 @@ package com.ingram.beme.ui.components
 import android.net.Uri
 import android.util.Base64
 import java.io.File
+import java.nio.ByteBuffer
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,7 +38,7 @@ import com.ingram.beme.ui.theme.*
 
 /**
  * Shared image model resolver supporting:
- * - Firestore universal base64 data URIs (data:image/...;base64,...) -> decoded ByteArray for Coil
+ * - Firestore universal base64 data URIs (data:image/...;base64,...) -> ByteBuffer (natively supported by Coil 2.x ByteBufferFetcher)
  * - Firebase Storage & CDN HTTPS URLs
  * - Local Android content:// and file:// URIs / raw paths
  * - Drawable fallbacks
@@ -47,7 +48,8 @@ fun resolveLookImageData(imageUrl: String, fallbackDrawable: Int): Any {
         val commaIdx = imageUrl.indexOf(',')
         if (commaIdx != -1) {
             return try {
-                Base64.decode(imageUrl.substring(commaIdx + 1), Base64.DEFAULT)
+                val bytes = Base64.decode(imageUrl.substring(commaIdx + 1), Base64.DEFAULT)
+                ByteBuffer.wrap(bytes)
             } catch (_: Throwable) {
                 fallbackDrawable
             }

@@ -124,6 +124,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            // Self-heal any older posts published before Build 29 if their local photo still exists on this device
+            LaunchedEffect(cloudLooks) {
+                if (cloudLooks.any { it.imageUrl.startsWith("file:") || it.imageUrl.startsWith("/") }) {
+                    firestoreFeedService.backfillLocalPhotosToCloud(cloudLooks)
+                }
+            }
+
             // Universal Feed ranked through FeedRankingAlgorithm (all users see all posts)
             val feedItems = remember(
                 cloudLooks,
