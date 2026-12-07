@@ -307,10 +307,10 @@ class FirestoreFeedService(private val context: Context) {
         content: String,
         authorName: String,
         authorHandle: String,
-        isMUA: Boolean
+        isMUA: Boolean,
+        commentId: String = "c_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}"
     ) {
         try {
-            val commentId = "c_${System.currentTimeMillis()}"
             val doc = hashMapOf<String, Any>(
                 "id" to commentId,
                 "lookId" to lookId,

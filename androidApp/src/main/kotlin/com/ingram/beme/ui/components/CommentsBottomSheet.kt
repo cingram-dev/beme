@@ -37,6 +37,7 @@ fun CommentsBottomSheet(
     modifier: Modifier = Modifier
 ) {
     var newCommentText by remember { mutableStateOf("") }
+    var lastSubmittedAtMs by remember { mutableLongStateOf(0L) }
     // Ensure comments are sorted with most liked at the top
     val sortedComments = remember(comments) {
         comments.sortedByDescending { it.likesCount }
@@ -174,9 +175,12 @@ fun CommentsBottomSheet(
                 Spacer(modifier = Modifier.width(8.dp))
                 IconButton(
                     onClick = {
-                        if (newCommentText.isNotBlank()) {
-                            onAddComment(newCommentText.trim())
+                        val trimmed = newCommentText.trim()
+                        val now = System.currentTimeMillis()
+                        if (trimmed.isNotEmpty() && now - lastSubmittedAtMs > 500L) {
+                            lastSubmittedAtMs = now
                             newCommentText = ""
+                            onAddComment(trimmed)
                         }
                     },
                     enabled = newCommentText.isNotBlank(),

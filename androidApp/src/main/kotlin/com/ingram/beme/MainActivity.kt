@@ -973,13 +973,24 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Modal Bottom Sheet: Comments Section (Universal Cloud + Local, Sorted by Likes)
+                // Modal Bottom Sheet: Comments Section (Universal Cloud + Local fallback, Sorted by Likes)
                 activeCommentsLook?.let { look ->
-                    val localComments by repository.getCommentsForLook(look.id).collectAsState(initial = emptyList())
-                    val cloudComments by firestoreFeedService.observeCommentsForLook(look.id).collectAsState(initial = emptyList())
-                    val mergedComments = remember(cloudComments, localComments, likedCommentIds.toList()) {
-                        val cloudIds = cloudComments.map { it.id }.toSet()
-                        (cloudComments + localComments.filterNot { cloudIds.contains(it.id) })
+                    val isCloudLook = remember(cloudLooks, look.id) { cloudLooks.any { it.id == look.id } }
+                    val localComments by remember(look.id) {
+                        repository.getCommentsForLook(look.id)
+                    }.collectAsState(initial = emptyList())
+                    val cloudComments by remember(look.id) {
+                        firestoreFeedService.observeCommentsForLook(look.id)
+                    }.collectAsState(initial = emptyList())
+                    val mergedComments = remember(cloudComments, localComments, isCloudLook, likedCommentIds.toList()) {
+                        val sourceComments = if (isCloudLook) {
+                            cloudComments
+                        } else {
+                            val cloudIds = cloudComments.map { it.id }.toSet()
+                            cloudComments + localComments.filterNot { cloudIds.contains(it.id) }
+                        }
+                        sourceComments
+                            .distinctBy { it.id }
                             .map { c -> c.copy(isLikedByMe = likedCommentIds.contains(c.id) || c.isLikedByMe) }
                             .sortedByDescending { it.likesCount }
                     }
@@ -991,7 +1002,9 @@ class MainActivity : ComponentActivity() {
                             val willLike = !likedCommentIds.contains(commentId)
                             if (willLike) likedCommentIds.add(commentId) else likedCommentIds.remove(commentId)
                             scope.launch {
-                                repository.toggleCommentLike(commentId)
+                                if (!isCloudLook) {
+                                    repository.toggleCommentLike(commentId)
+                                }
                                 firestoreFeedService.toggleCommentLikeInCloud(look.id, commentId, willLike)
                             }
                         },
@@ -999,20 +1012,24 @@ class MainActivity : ComponentActivity() {
                             val authorName = currentUserName.ifBlank { "BeMe Member" }
                             val authorHandle = currentUserHandle.trim().removePrefix("@").ifBlank { "member" }
                             scope.launch {
-                                repository.addComment(
-                                    lookId = look.id,
-                                    content = text,
-                                    authorName = authorName,
-                                    authorHandle = authorHandle,
-                                    isMUA = isMUAUser
-                                )
-                                firestoreFeedService.addCommentToCloud(
-                                    lookId = look.id,
-                                    content = text,
-                                    authorName = authorName,
-                                    authorHandle = authorHandle,
-                                    isMUA = isMUAUser
-                                )
+                                if (isCloudLook) {
+                                    // Firestore real-time listener immediately shows latency-compensated write once
+                                    firestoreFeedService.addCommentToCloud(
+                                        lookId = look.id,
+                                        content = text,
+                                        authorName = authorName,
+                                        authorHandle = authorHandle,
+                                        isMUA = isMUAUser
+                                    )
+                                } else {
+                                    repository.addComment(
+                                        lookId = look.id,
+                                        content = text,
+                                        authorName = authorName,
+                                        authorHandle = authorHandle,
+                                        isMUA = isMUAUser
+                                    )
+                                }
                                 Toast.makeText(this@MainActivity, "Comment published ✨", Toast.LENGTH_SHORT).show()
                             }
                         },
