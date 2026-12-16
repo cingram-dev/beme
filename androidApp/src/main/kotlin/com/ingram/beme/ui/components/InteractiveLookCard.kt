@@ -32,6 +32,7 @@ import androidx.compose.ui.zIndex
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -42,6 +43,7 @@ import coil.request.ImageRequest
 import com.ingram.beme.R
 import com.ingram.beme.domain.model.LookPost
 import com.ingram.beme.domain.model.ProductTag
+import com.ingram.beme.domain.util.TimeFormatter
 import com.ingram.beme.ui.theme.*
 
 /**
@@ -86,15 +88,23 @@ fun InteractiveLookCard(
     isFollowing: Boolean = false,
     onFollowToggle: () -> Unit = {},
     onCreatorClicked: () -> Unit = {},
+    onReportPost: () -> Unit = {},
+    onBlockUser: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showPins by remember { mutableStateOf(true) }
+    var showOptionsMenu by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val displayUsername = remember(post.artistHandle) { post.artistHandle.removePrefix("@") }
+    val relativeTime = remember(post.timestampMs) {
+        TimeFormatter.formatRelative(post.timestampMs, System.currentTimeMillis(), "")
+    }
 
     val avatarRequest = remember(post.artistAvatarUrl) {
+        val avatarData = resolveLookImageData(post.artistAvatarUrl, R.drawable.app_logo)
         ImageRequest.Builder(context)
-            .data(post.artistAvatarUrl)
+            .data(avatarData)
+            .memoryCacheKey("avatar_${post.artistHandle}_${post.artistAvatarUrl.hashCode()}")
             .crossfade(true)
             .placeholder(R.drawable.app_logo)
             .error(R.drawable.app_logo)
@@ -161,8 +171,9 @@ fun InteractiveLookCard(
                             Text(text = "✦", color = ChampagneGold, fontSize = 12.sp)
                         }
                     }
-                    if (trimmedLocation.isNotEmpty()) {
-                        Text(text = trimmedLocation, color = TextMuted, fontSize = 12.sp)
+                    val metaLine = listOf(trimmedLocation, relativeTime).filter { it.isNotBlank() }.joinToString(" • ")
+                    if (metaLine.isNotEmpty()) {
+                        Text(text = metaLine, color = TextMuted, fontSize = 12.sp)
                     }
                 }
                 if (showFollowButton) {
@@ -185,10 +196,45 @@ fun InteractiveLookCard(
                 }
                 if (post.tags.isNotEmpty()) {
                     if (showFollowButton) {
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.width(2.dp))
                     }
-                    IconButton(onClick = { showPins = !showPins }) {
+                    IconButton(onClick = { showPins = !showPins }, modifier = Modifier.size(36.dp)) {
                         Text(text = if (showPins) "🏷️" else "👁️", fontSize = 16.sp)
+                    }
+                }
+                if (showFollowButton) {
+                    Box {
+                        IconButton(
+                            onClick = { showOptionsMenu = true },
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.MoreVert,
+                                contentDescription = "Post Options",
+                                tint = TextMuted,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showOptionsMenu,
+                            onDismissRequest = { showOptionsMenu = false },
+                            containerColor = SurfaceLow
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Report Post", color = TextPrimary, fontSize = 13.sp) },
+                                onClick = {
+                                    showOptionsMenu = false
+                                    onReportPost()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Block $displayUsername", color = Color(0xFFD32F2F), fontSize = 13.sp) },
+                                onClick = {
+                                    showOptionsMenu = false
+                                    onBlockUser()
+                                }
+                            )
+                        }
                     }
                 }
             }

@@ -2,7 +2,6 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Helper functions
     function isAuthenticated() {
       return request.auth != null;
     }
@@ -11,59 +10,116 @@ service cloud.firestore {
       return isAuthenticated() && request.auth.uid == userId;
     }
 
+    function isOwnerOrLegacy(data) {
+      return !('ownerUid' in data) || data.ownerUid == '' || data.ownerUid == request.auth.uid;
+    }
+
+    function isCounterOrBackfillUpdate() {
+      return request.resource.data.diff(resource.data).affectedKeys()
+        .hasOnly(['likesCount', 'commentsCount', 'bookmarksCount', 'imageUrl']);
+    }
+
+    // Authenticated User Profiles (Avatar, Bio, Role, FCM Token)
+    match /users/{userId} {
+      allow read: if true;
+      allow create, update, delete: if isOwner(userId);
+
+      match /vanity/{lookId} {
+        allow read, write: if isOwner(userId);
+      }
+    }
+
     // Artist Profiles
     match /artists/{artistId} {
       allow read: if true;
-      allow create: if isAuthenticated() && request.auth.uid == artistId;
+      allow create: if isOwner(artistId);
       allow update, delete: if isOwner(artistId);
     }
 
-    // Looks & Tagged Posts (Universal Feed)
+    // Universal Feed Looks & Tagged Posts
     match /looks/{lookId} {
       allow read: if true;
-      allow create, update, delete: if true;
+      allow create: if isAuthenticated() && request.resource.data.ownerUid == request.auth.uid;
+      allow update: if isAuthenticated() && (isOwnerOrLegacy(resource.data) || isCounterOrBackfillUpdate());
+      allow delete: if isAuthenticated() && isOwnerOrLegacy(resource.data);
 
       // Comments on Universal Feed Looks
       match /comments/{commentId} {
         allow read: if true;
-        allow create, update, delete: if true;
+        allow create, update, delete: if isAuthenticated();
       }
     }
 
-    // Unique Username Registry (Availability & Profile Renaming)
+    // Per-User Persistent Post Likes
+    match /likes/{likeId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && request.resource.data.uid == request.auth.uid;
+      allow delete: if isAuthenticated() && resource.data.uid == request.auth.uid;
+    }
+
+    // Per-User Persistent Comment Likes
+    match /commentLikes/{likeId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && request.resource.data.uid == request.auth.uid;
+      allow delete: if isAuthenticated() && resource.data.uid == request.auth.uid;
+    }
+
+    // Unique Username Registry
     match /usernames/{username} {
-      allow read, create, update, delete: if true;
+      allow read: if true;
+      allow create: if isAuthenticated() && request.resource.data.ownerId == request.auth.uid;
+      allow update, delete: if isAuthenticated() && (!('ownerId' in resource.data) || resource.data.ownerId == request.auth.uid);
     }
 
     // Social Follow Graph
     match /follows/{followId} {
-      allow read, create, update, delete: if true;
+      allow read: if true;
+      allow create, update, delete: if isAuthenticated();
     }
 
     // Saved Posts per User (Profile Saved Tab)
     match /savedPosts/{savedId} {
-      allow read, create, update, delete: if true;
+      allow read: if isAuthenticated();
+      allow create, update, delete: if isAuthenticated();
     }
 
     // Saved Vanity Shelf Products per User
     match /vanityProducts/{itemId} {
-      allow read, create, update, delete: if true;
+      allow read: if isAuthenticated();
+      allow create, update, delete: if isAuthenticated();
+    }
+
+    // User Blocks (Moderation)
+    match /blocks/{blockId} {
+      allow read: if isAuthenticated() && resource.data.blockerUid == request.auth.uid;
+      allow create: if isAuthenticated() && request.resource.data.blockerUid == request.auth.uid;
+      allow delete: if isAuthenticated() && resource.data.blockerUid == request.auth.uid;
+    }
+
+    // Abuse & Content Reports (Write-only for users, Admin-reviewed)
+    match /reports/{reportId} {
+      allow create: if isAuthenticated() && request.resource.data.reporterUid == request.auth.uid;
+      allow read, update, delete: if false;
+    }
+
+    // Real-Time Direct Messaging Threads & Messages
+    match /threads/{threadId} {
+      allow read, create, update: if isAuthenticated();
+
+      match /messages/{msgId} {
+        allow read, create: if isAuthenticated();
+      }
     }
 
     // Verified Cosmetics Catalog
     match /products/{productId} {
       allow read: if true;
-      allow write: if false; // Managed by BeMe verified admin
-    }
-
-    // User Vanity / Saved Looks Shelf (Private to user)
-    match /users/{userId}/vanity/{lookId} {
-      allow read, write: if isOwner(userId);
+      allow write: if false;
     }
 
     // Affiliate Attribution Logs
     match /affiliateClicks/{clickId} {
-      allow create: if true; // Public client tracking with server timestamp
+      allow create: if isAuthenticated();
       allow read, update, delete: if false;
     }
   }

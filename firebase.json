@@ -5,5 +5,36 @@
   },
   "storage": {
     "rules": "storage.rules"
+  },
+  "hosting": {
+    "public": "web",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "cleanUrls": true,
+    "redirects": [
+      {
+        "source": "/play",
+        "destination": "https://play.google.com/store/apps/details?id=com.ingram.beme",
+        "type": 302
+      },
+      {
+        "source": "/ios",
+        "destination": "https://beme-782f8.web.app/#download",
+        "type": 302
+      }
+    ],
+    "rewrites": [
+      {
+        "source": "/privacy",
+        "destination": "/privacy.html"
+      },
+      {
+        "source": "/terms",
+        "destination": "/terms.html"
+      }
+    ]
   }
 }

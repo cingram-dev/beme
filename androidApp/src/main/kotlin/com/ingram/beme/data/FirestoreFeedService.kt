@@ -6,16 +6,24 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
 import android.util.Log
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
+import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.storage.FirebaseStorage
 import com.google.firebase.storage.StorageMetadata
+import com.ingram.beme.domain.model.AttachmentType
+import com.ingram.beme.domain.model.ChatMessage
+import com.ingram.beme.domain.model.ChatThread
 import com.ingram.beme.domain.model.FacialZone
 import com.ingram.beme.domain.model.LookComment
 import com.ingram.beme.domain.model.LookPost
 import com.ingram.beme.domain.model.ProductTag
+import com.ingram.beme.domain.model.UserProfile
+import com.ingram.beme.domain.util.TimeFormatter
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -82,8 +90,10 @@ class FirestoreFeedService(private val context: Context) {
 
         // 2. Write document to Firestore universal 'looks' collection with algorithm-ready metadata
         try {
+            val ownerUid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
             val doc = hashMapOf<String, Any>(
                 "id" to cloudPost.id,
+                "ownerUid" to ownerUid,
                 "visibility" to "universal",
                 "artistId" to cloudPost.artistId,
                 "artistHandle" to cloudPost.artistHandle,
@@ -264,10 +274,29 @@ class FirestoreFeedService(private val context: Context) {
     }
 
     /**
-     * Sync like increment/decrement to Firestore so all users see updated counts.
+     * Sync per-user persistent like to Firestore ('likes/{uid}__{postId}') and atomically adjust likesCount.
+     * Prevents duplicate likes across app restarts.
      */
-    suspend fun toggleLikeInCloud(postId: String, liked: Boolean) {
+    suspend fun toggleLikeInCloud(postId: String, liked: Boolean, uid: String = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()) {
         try {
+            if (uid.isNotBlank()) {
+                val likeDocId = "${uid}__${postId}"
+                val likeRef = firestore.collection("likes").document(likeDocId)
+                val existing = likeRef.get().await().exists()
+                if (liked && existing) return
+                if (!liked && !existing) return
+                if (liked) {
+                    likeRef.set(
+                        hashMapOf(
+                            "uid" to uid,
+                            "lookId" to postId,
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                } else {
+                    likeRef.delete().await()
+                }
+            }
             val delta = if (liked) 1L else -1L
             firestore.collection("looks").document(postId)
                 .update("likesCount", FieldValue.increment(delta))
@@ -275,6 +304,46 @@ class FirestoreFeedService(private val context: Context) {
         } catch (t: Throwable) {
             Log.w("FirestoreFeedService", "Could not update like count for $postId", t)
         }
+    }
+
+    /**
+     * Observe the current user's liked look IDs in real time so heart states persist across restarts.
+     */
+    fun observeUserLikedLookIds(uid: String): Flow<Set<String>> = callbackFlow {
+        if (uid.isBlank()) {
+            trySend(emptySet())
+            awaitClose {}
+            return@callbackFlow
+        }
+        val reg = firestore.collection("likes")
+            .whereEqualTo("uid", uid)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) return@addSnapshotListener
+                if (snapshot != null) {
+                    trySend(snapshot.documents.mapNotNull { it.getString("lookId") }.toSet())
+                }
+            }
+        awaitClose { reg.remove() }
+    }
+
+    /**
+     * Observe the current user's liked comment IDs in real time.
+     */
+    fun observeUserLikedCommentIds(uid: String): Flow<Set<String>> = callbackFlow {
+        if (uid.isBlank()) {
+            trySend(emptySet())
+            awaitClose {}
+            return@callbackFlow
+        }
+        val reg = firestore.collection("commentLikes")
+            .whereEqualTo("uid", uid)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) return@addSnapshotListener
+                if (snapshot != null) {
+                    trySend(snapshot.documents.mapNotNull { it.getString("commentId") }.toSet())
+                }
+            }
+        awaitClose { reg.remove() }
     }
 
     /**
@@ -339,10 +408,34 @@ class FirestoreFeedService(private val context: Context) {
     }
 
     /**
-     * Toggle comment like count in Firestore.
+     * Toggle comment like count in Firestore with per-user persistence.
      */
-    suspend fun toggleCommentLikeInCloud(lookId: String, commentId: String, liked: Boolean) {
+    suspend fun toggleCommentLikeInCloud(
+        lookId: String,
+        commentId: String,
+        liked: Boolean,
+        uid: String = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+    ) {
         try {
+            if (uid.isNotBlank()) {
+                val docId = "${uid}__${commentId}"
+                val ref = firestore.collection("commentLikes").document(docId)
+                val exists = ref.get().await().exists()
+                if (liked && exists) return
+                if (!liked && !exists) return
+                if (liked) {
+                    ref.set(
+                        hashMapOf(
+                            "uid" to uid,
+                            "lookId" to lookId,
+                            "commentId" to commentId,
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                } else {
+                    ref.delete().await()
+                }
+            }
             val delta = if (liked) 1L else -1L
             firestore.collection("looks")
                 .document(lookId)
@@ -814,19 +907,520 @@ class FirestoreFeedService(private val context: Context) {
 
     private fun parseDocToComment(lookId: String, doc: DocumentSnapshot): LookComment? {
         return try {
+            val tsMs = doc.getLong("timestampMs") ?: 0L
+            val fallbackLabel = doc.getString("timestamp") ?: "Recently"
             LookComment(
                 id = doc.getString("id") ?: doc.id,
                 lookId = lookId,
                 authorName = doc.getString("authorName") ?: "BeMe Member",
-                authorHandle = doc.getString("authorHandle") ?: "@member",
+                authorHandle = (doc.getString("authorHandle") ?: "member").removePrefix("@"),
                 isVerifiedMUA = doc.getBoolean("isVerifiedMUA") ?: false,
                 content = doc.getString("content") ?: "",
-                timestamp = doc.getString("timestamp") ?: "Recently",
-                likesCount = doc.getLong("likesCount")?.toInt() ?: 0,
+                timestamp = TimeFormatter.formatRelative(tsMs, System.currentTimeMillis(), fallbackLabel),
+                timestampMs = tsMs,
+                likesCount = (doc.getLong("likesCount")?.toInt() ?: 0).coerceAtLeast(0),
                 isLikedByMe = false
             )
         } catch (t: Throwable) {
             null
+        }
+    }
+
+    // ─── USER PROFILES, AVATARS, BIO, ROLE & ACCOUNT DELETION ─────────────────
+
+    suspend fun syncUserProfile(
+        uid: String,
+        username: String,
+        displayName: String,
+        email: String,
+        isMUA: Boolean,
+        bio: String,
+        avatarUrl: String
+    ): UserProfile {
+        val cleanHandle = username.trim().removePrefix("@")
+        if (uid.isBlank()) {
+            return UserProfile(uid, cleanHandle, displayName, email, avatarUrl, bio, isMUA)
+        }
+        return try {
+            val ref = firestore.collection("users").document(uid)
+            val snap = ref.get().await()
+            if (snap.exists()) {
+                val existingUsername = snap.getString("username")?.takeIf { it.isNotBlank() } ?: cleanHandle
+                val existingName = snap.getString("displayName")?.takeIf { it.isNotBlank() } ?: displayName
+                val existingAvatar = snap.getString("avatarUrl")?.takeIf { it.isNotBlank() } ?: avatarUrl
+                val existingBio = snap.getString("bio") ?: bio
+                val existingMUA = snap.getBoolean("isMUA") ?: isMUA
+                ref.set(
+                    hashMapOf(
+                        "uid" to uid,
+                        "username" to existingUsername,
+                        "lowercaseUsername" to existingUsername.lowercase(),
+                        "displayName" to existingName,
+                        "email" to email,
+                        "avatarUrl" to existingAvatar,
+                        "bio" to existingBio,
+                        "isMUA" to existingMUA,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    ),
+                    SetOptions.merge()
+                ).await()
+                UserProfile(uid, existingUsername, existingName, email, existingAvatar, existingBio, existingMUA)
+            } else {
+                val profile = UserProfile(uid, cleanHandle, displayName, email, avatarUrl, bio, isMUA)
+                ref.set(
+                    hashMapOf(
+                        "uid" to uid,
+                        "username" to cleanHandle,
+                        "lowercaseUsername" to cleanHandle.lowercase(),
+                        "displayName" to displayName,
+                        "email" to email,
+                        "avatarUrl" to avatarUrl,
+                        "bio" to bio,
+                        "isMUA" to isMUA,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    ),
+                    SetOptions.merge()
+                ).await()
+                profile
+            }
+        } catch (t: Throwable) {
+            Log.w("FirestoreFeedService", "Could not sync user profile $uid", t)
+            UserProfile(uid, cleanHandle, displayName, email, avatarUrl, bio, isMUA)
+        }
+    }
+
+    suspend fun registerFcmToken(uid: String) {
+        if (uid.isBlank()) return
+        try {
+            val token = FirebaseMessaging.getInstance().token.await()
+            if (token.isNotBlank()) {
+                firestore.collection("users").document(uid)
+                    .set(mapOf("fcmToken" to token), SetOptions.merge())
+                    .await()
+            }
+        } catch (t: Throwable) {
+            Log.d("FirestoreFeedService", "FCM token sync skipped: ${t.message}")
+        }
+    }
+
+    fun observeAllUserProfiles(): Flow<Map<String, UserProfile>> = callbackFlow {
+        val reg = firestore.collection("users")
+            .limit(500)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) return@addSnapshotListener
+                if (snapshot != null) {
+                    val map = mutableMapOf<String, UserProfile>()
+                    for (doc in snapshot.documents) {
+                        val uname = (doc.getString("username") ?: "").trim().removePrefix("@")
+                        if (uname.isNotBlank()) {
+                            map[uname.lowercase()] = UserProfile(
+                                uid = doc.getString("uid") ?: doc.id,
+                                username = uname,
+                                displayName = doc.getString("displayName") ?: uname,
+                                email = doc.getString("email") ?: "",
+                                avatarUrl = doc.getString("avatarUrl") ?: "",
+                                bio = doc.getString("bio") ?: "",
+                                isMUA = doc.getBoolean("isMUA") ?: false,
+                                fcmToken = doc.getString("fcmToken") ?: ""
+                            )
+                        }
+                    }
+                    trySend(map)
+                }
+            }
+        awaitClose { reg.remove() }
+    }
+
+    suspend fun uploadProfileAvatar(uid: String, username: String, localUriString: String): String? {
+        val bytes = readBytesFromLocalUri(localUriString) ?: return null
+        if (bytes.isEmpty()) return null
+        var resolvedUrl: String? = null
+        try {
+            val storageRef = storage.reference.child("avatars/$uid/avatar.jpg")
+            val metadata = StorageMetadata.Builder().setContentType("image/jpeg").build()
+            storageRef.putBytes(bytes, metadata).await()
+            resolvedUrl = storageRef.downloadUrl.await().toString()
+        } catch (_: Throwable) {
+            resolvedUrl = compressAvatarToDataUri(bytes)
+        }
+        val finalUrl = resolvedUrl ?: return null
+        try {
+            if (uid.isNotBlank()) {
+                firestore.collection("users").document(uid)
+                    .set(mapOf("avatarUrl" to finalUrl, "updatedAt" to FieldValue.serverTimestamp()), SetOptions.merge())
+                    .await()
+            }
+            val cleanLower = username.trim().removePrefix("@").lowercase()
+            if (cleanLower.isNotBlank()) {
+                val looksSnap = firestore.collection("looks").limit(200).get().await()
+                for (doc in looksSnap.documents) {
+                    val docHandle = (doc.getString("artistHandle") ?: "").trim().removePrefix("@").lowercase()
+                    if (docHandle == cleanLower) {
+                        firestore.collection("looks").document(doc.id).update("artistAvatarUrl", finalUrl).await()
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            Log.w("FirestoreFeedService", "Could not persist avatar URL", t)
+        }
+        return finalUrl
+    }
+
+    private fun compressAvatarToDataUri(rawBytes: ByteArray): String? {
+        return try {
+            val orig = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size) ?: return null
+            val maxDim = 320
+            val scaled = if (orig.width > maxDim || orig.height > maxDim) {
+                val ratio = maxDim.toFloat() / maxOf(orig.width, orig.height).toFloat()
+                Bitmap.createScaledBitmap(
+                    orig,
+                    (orig.width * ratio).toInt().coerceAtLeast(1),
+                    (orig.height * ratio).toInt().coerceAtLeast(1),
+                    true
+                ).also { if (it !== orig) orig.recycle() }
+            } else orig
+            val out = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, 76, out)
+            scaled.recycle()
+            "data:image/jpeg;base64,${Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)}"
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    suspend fun updateProfileDetails(uid: String, username: String, bio: String, isMUA: Boolean) {
+        try {
+            if (uid.isNotBlank()) {
+                firestore.collection("users").document(uid).set(
+                    hashMapOf(
+                        "bio" to bio.trim(),
+                        "isMUA" to isMUA,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    ),
+                    SetOptions.merge()
+                ).await()
+            }
+            val cleanLower = username.trim().removePrefix("@").lowercase()
+            if (cleanLower.isNotBlank()) {
+                val looksSnap = firestore.collection("looks").limit(200).get().await()
+                for (doc in looksSnap.documents) {
+                    val docHandle = (doc.getString("artistHandle") ?: "").trim().removePrefix("@").lowercase()
+                    if (docHandle == cleanLower) {
+                        firestore.collection("looks").document(doc.id).update("isVerifiedMUA", isMUA).await()
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            Log.w("FirestoreFeedService", "Could not update profile bio/role", t)
+        }
+    }
+
+    suspend fun deleteAccountDataInCloud(uid: String, username: String) {
+        val cleanLower = username.trim().removePrefix("@").lowercase()
+        try {
+            if (uid.isNotBlank()) {
+                firestore.collection("users").document(uid).delete().await()
+            }
+            if (cleanLower.isNotBlank()) {
+                firestore.collection("usernames").document(cleanLower).delete().await()
+                val looksSnap = firestore.collection("looks").limit(200).get().await()
+                for (doc in looksSnap.documents) {
+                    val docHandle = (doc.getString("artistHandle") ?: "").trim().removePrefix("@").lowercase()
+                    if (docHandle == cleanLower || (uid.isNotBlank() && doc.getString("ownerUid") == uid)) {
+                        firestore.collection("looks").document(doc.id).delete().await()
+                    }
+                }
+                val savedSnap = firestore.collection("savedPosts").whereEqualTo("userHandle", cleanLower).get().await()
+                savedSnap.documents.forEach { it.reference.delete().await() }
+                val vanitySnap = firestore.collection("vanityProducts").whereEqualTo("userHandle", cleanLower).get().await()
+                vanitySnap.documents.forEach { it.reference.delete().await() }
+            }
+            if (uid.isNotBlank()) {
+                val likesSnap = firestore.collection("likes").whereEqualTo("uid", uid).get().await()
+                likesSnap.documents.forEach { it.reference.delete().await() }
+                val blocksSnap = firestore.collection("blocks").whereEqualTo("blockerUid", uid).get().await()
+                blocksSnap.documents.forEach { it.reference.delete().await() }
+            }
+        } catch (t: Throwable) {
+            Log.w("FirestoreFeedService", "Partial error cleaning account data", t)
+        }
+    }
+
+    // ─── MODERATION: REPORT CONTENT & BLOCK USERS ─────────────────────────────
+
+    fun observeBlockedHandles(uid: String): Flow<Set<String>> = callbackFlow {
+        if (uid.isBlank()) {
+            trySend(emptySet())
+            awaitClose {}
+            return@callbackFlow
+        }
+        val reg = firestore.collection("blocks")
+            .whereEqualTo("blockerUid", uid)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) return@addSnapshotListener
+                if (snapshot != null) {
+                    val blocked = snapshot.documents.mapNotNull { it.getString("blockedHandle")?.lowercase() }.toSet()
+                    trySend(blocked)
+                }
+            }
+        awaitClose { reg.remove() }
+    }
+
+    suspend fun blockUserInCloud(uid: String, targetHandle: String) {
+        val targetLower = targetHandle.trim().removePrefix("@").lowercase()
+        if (uid.isBlank() || targetLower.isBlank()) return
+        try {
+            firestore.collection("blocks").document("${uid}__${targetLower}").set(
+                hashMapOf(
+                    "blockerUid" to uid,
+                    "blockedHandle" to targetLower,
+                    "blockedDisplayHandle" to targetHandle.trim().removePrefix("@"),
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        } catch (t: Throwable) {
+            Log.w("FirestoreFeedService", "Could not block user $targetLower", t)
+        }
+    }
+
+    suspend fun unblockUserInCloud(uid: String, targetHandle: String) {
+        val targetLower = targetHandle.trim().removePrefix("@").lowercase()
+        if (uid.isBlank() || targetLower.isBlank()) return
+        try {
+            firestore.collection("blocks").document("${uid}__${targetLower}").delete().await()
+        } catch (t: Throwable) {
+            Log.w("FirestoreFeedService", "Could not unblock user $targetLower", t)
+        }
+    }
+
+    suspend fun reportContentInCloud(
+        reporterUid: String,
+        reporterHandle: String,
+        targetType: String,
+        targetId: String,
+        targetAuthorHandle: String,
+        reason: String
+    ) {
+        try {
+            val reportId = "rep_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}"
+            firestore.collection("reports").document(reportId).set(
+                hashMapOf(
+                    "id" to reportId,
+                    "reporterUid" to reporterUid,
+                    "reporterHandle" to reporterHandle.trim().removePrefix("@"),
+                    "targetType" to targetType,
+                    "targetId" to targetId,
+                    "targetAuthorHandle" to targetAuthorHandle.trim().removePrefix("@"),
+                    "reason" to reason,
+                    "status" to "open",
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        } catch (t: Throwable) {
+            Log.w("FirestoreFeedService", "Could not submit report", t)
+        }
+    }
+
+    // ─── REAL-TIME CLOUD DIRECT MESSAGING (INBOX) ─────────────────────────────
+
+    fun observeUserThreads(myHandle: String): Flow<List<ChatThread>> = callbackFlow {
+        val myLower = myHandle.trim().removePrefix("@").lowercase()
+        if (myLower.isBlank()) {
+            trySend(emptyList())
+            awaitClose {}
+            return@callbackFlow
+        }
+        val reg = firestore.collection("threads")
+            .whereArrayContains("participants", myLower)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    Log.w("FirestoreFeedService", "Error observing DM threads", error)
+                    return@addSnapshotListener
+                }
+                if (snapshot != null) {
+                    val now = System.currentTimeMillis()
+                    val threads = snapshot.documents.mapNotNull { doc ->
+                        try {
+                            @Suppress("UNCHECKED_CAST")
+                            val participants = doc.get("participants") as? List<String> ?: emptyList()
+                            @Suppress("UNCHECKED_CAST")
+                            val displayMap = doc.get("participantNames") as? Map<String, String> ?: emptyMap()
+                            @Suppress("UNCHECKED_CAST")
+                            val handleMap = doc.get("participantHandles") as? Map<String, String> ?: emptyMap()
+                            @Suppress("UNCHECKED_CAST")
+                            val muaMap = doc.get("participantMUA") as? Map<String, Boolean> ?: emptyMap()
+
+                            val otherLower = participants.firstOrNull { it != myLower } ?: myLower
+                            val otherHandle = handleMap[otherLower] ?: otherLower
+                            val otherName = displayMap[otherLower] ?: otherHandle
+                            val lastTsMs = doc.getLong("lastTimestampMs") ?: 0L
+
+                            Pair(
+                                lastTsMs,
+                                ChatThread(
+                                    id = doc.id,
+                                    recipientName = otherName,
+                                    recipientHandle = otherHandle,
+                                    isVerifiedMUA = muaMap[otherLower] ?: false,
+                                    lastMessage = doc.getString("lastMessage") ?: "Start the conversation",
+                                    lastTimestamp = TimeFormatter.formatRelative(lastTsMs, now, "Now"),
+                                    unreadCount = 0,
+                                    messages = emptyList()
+                                )
+                            )
+                        } catch (_: Throwable) {
+                            null
+                        }
+                    }.sortedByDescending { it.first }.map { it.second }
+                    trySend(threads)
+                }
+            }
+        awaitClose { reg.remove() }
+    }
+
+    fun observeMessagesForThread(threadId: String, myHandle: String): Flow<List<ChatMessage>> = callbackFlow {
+        val myLower = myHandle.trim().removePrefix("@").lowercase()
+        if (threadId.isBlank()) {
+            trySend(emptyList())
+            awaitClose {}
+            return@callbackFlow
+        }
+        val reg = firestore.collection("threads")
+            .document(threadId)
+            .collection("messages")
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) return@addSnapshotListener
+                if (snapshot != null) {
+                    val now = System.currentTimeMillis()
+                    val msgs = snapshot.documents.mapNotNull { doc ->
+                        try {
+                            val sender = (doc.getString("senderHandle") ?: "").trim().removePrefix("@")
+                            val tsMs = doc.getLong("timestampMs") ?: 0L
+                            val attStr = doc.getString("attachmentType") ?: "NONE"
+                            val att = try { AttachmentType.valueOf(attStr) } catch (_: Exception) { AttachmentType.NONE }
+                            Pair(
+                                tsMs,
+                                ChatMessage(
+                                    id = doc.id,
+                                    senderHandle = sender,
+                                    text = doc.getString("text") ?: "",
+                                    timestamp = TimeFormatter.formatRelative(tsMs, now, "Just now"),
+                                    isMe = sender.lowercase() == myLower,
+                                    attachmentType = att,
+                                    attachmentMediaRes = doc.getString("attachmentMediaRes"),
+                                    videoDuration = doc.getString("videoDuration")
+                                )
+                            )
+                        } catch (_: Throwable) {
+                            null
+                        }
+                    }.sortedBy { it.first }.map { it.second }
+                    trySend(msgs)
+                }
+            }
+        awaitClose { reg.remove() }
+    }
+
+    suspend fun openOrCreateThread(
+        myHandle: String,
+        myName: String,
+        myIsMUA: Boolean,
+        targetHandle: String,
+        targetName: String,
+        targetIsMUA: Boolean
+    ): ChatThread {
+        val meClean = myHandle.trim().removePrefix("@")
+        val meLower = meClean.lowercase()
+        val targetClean = targetHandle.trim().removePrefix("@")
+        val targetLower = targetClean.lowercase()
+        val sorted = listOf(meLower, targetLower).sorted()
+        val threadId = "${sorted[0]}__${sorted[1]}"
+
+        try {
+            val ref = firestore.collection("threads").document(threadId)
+            val snap = ref.get().await()
+            if (!snap.exists()) {
+                val now = System.currentTimeMillis()
+                ref.set(
+                    hashMapOf(
+                        "id" to threadId,
+                        "participants" to sorted,
+                        "participantHandles" to mapOf(meLower to meClean, targetLower to targetClean),
+                        "participantNames" to mapOf(
+                            meLower to myName.ifBlank { meClean },
+                            targetLower to targetName.ifBlank { targetClean }
+                        ),
+                        "participantMUA" to mapOf(meLower to myIsMUA, targetLower to targetIsMUA),
+                        "lastMessage" to "Say hello ✨",
+                        "lastTimestampMs" to now,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    ),
+                    SetOptions.merge()
+                ).await()
+            }
+        } catch (t: Throwable) {
+            Log.w("FirestoreFeedService", "Could not create DM thread $threadId", t)
+        }
+
+        return ChatThread(
+            id = threadId,
+            recipientName = targetName.ifBlank { targetClean },
+            recipientHandle = targetClean,
+            isVerifiedMUA = targetIsMUA,
+            lastMessage = "",
+            lastTimestamp = "Now",
+            unreadCount = 0,
+            messages = emptyList()
+        )
+    }
+
+    suspend fun sendMessageToCloud(
+        threadId: String,
+        senderHandle: String,
+        text: String,
+        attachmentType: AttachmentType = AttachmentType.NONE,
+        attachmentMediaRes: String? = null,
+        videoDuration: String? = null
+    ) {
+        if (threadId.isBlank()) return
+        val senderClean = senderHandle.trim().removePrefix("@")
+        val now = System.currentTimeMillis()
+        val msgId = "m_${now}_${UUID.randomUUID().toString().take(6)}"
+        try {
+            val msgDoc = hashMapOf<String, Any>(
+                "id" to msgId,
+                "senderHandle" to senderClean,
+                "text" to text,
+                "timestampMs" to now,
+                "attachmentType" to attachmentType.name
+            )
+            if (!attachmentMediaRes.isNullOrBlank()) msgDoc["attachmentMediaRes"] = attachmentMediaRes
+            if (!videoDuration.isNullOrBlank()) msgDoc["videoDuration"] = videoDuration
+
+            firestore.collection("threads")
+                .document(threadId)
+                .collection("messages")
+                .document(msgId)
+                .set(msgDoc)
+                .await()
+
+            val preview = when {
+                text.isNotBlank() -> text
+                attachmentType == AttachmentType.PHOTO -> "Sent a photo"
+                attachmentType == AttachmentType.VIDEO -> "Sent a video"
+                else -> ""
+            }
+            firestore.collection("threads").document(threadId).set(
+                hashMapOf(
+                    "lastMessage" to preview,
+                    "lastTimestampMs" to now,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ),
+                SetOptions.merge()
+            ).await()
+        } catch (t: Throwable) {
+            Log.w("FirestoreFeedService", "Could not send cloud DM message", t)
         }
     }
 

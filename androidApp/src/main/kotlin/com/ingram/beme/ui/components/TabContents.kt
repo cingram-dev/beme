@@ -3,6 +3,9 @@ package com.ingram.beme.ui.components
 import android.net.Uri
 import java.io.File
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -24,11 +27,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.GridOn
+import androidx.compose.material.icons.filled.MailOutline
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Sell
 import com.ingram.beme.domain.model.FacialZone
@@ -78,6 +83,8 @@ fun ExploreTabContent(
     followedHandles: Set<String> = emptySet(),
     onFollowToggle: (targetHandle: String, willFollow: Boolean) -> Unit = { _, _ -> },
     onCreatorClicked: (creatorHandle: String) -> Unit = {},
+    onReportPost: (LookPost) -> Unit = {},
+    onBlockUser: (targetHandle: String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var searchQuery by remember { mutableStateOf("") }
@@ -174,7 +181,12 @@ fun ExploreTabContent(
                     showFollowButton = !isOwnPost && authorClean.isNotBlank(),
                     isFollowing = isFollowing,
                     onFollowToggle = { onFollowToggle(authorClean, !isFollowing) },
-                    onCreatorClicked = { onCreatorClicked(authorClean) }
+                    onCreatorClicked = { onCreatorClicked(authorClean) },
+                    onReportPost = { onReportPost(selectedLook) },
+                    onBlockUser = {
+                        selectedLookId = null
+                        onBlockUser(authorClean)
+                    }
                 )
                 Spacer(modifier = Modifier.height(16.dp))
             }
@@ -264,55 +276,6 @@ fun VanityTabContent(
     onLookClicked: (LookPost) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val defaultStaples = remember {
-        listOf(
-            ProductTag(
-                id = "vanity-staple-rare-blush",
-                zone = FacialZone.PINPOINT,
-                xPercent = 0.5f,
-                yPercent = 0.5f,
-                brand = "Rare Beauty",
-                productName = "Soft Pinch Liquid Blush",
-                shadeName = "Joy (Dewy Peach)",
-                shadeHex = "#E88B72",
-                retailPrice = 23.0,
-                affiliateUrl = "https://www.sephora.com/product/rare-beauty-by-selena-gomez-soft-pinch-liquid-blush-P97989778",
-                muaApproved = true,
-                techniqueNote = "Tap one dot high on the apples of the cheeks and blend upward with a damp sponge."
-            ),
-            ProductTag(
-                id = "vanity-staple-nd-bronze",
-                zone = FacialZone.PINPOINT,
-                xPercent = 0.5f,
-                yPercent = 0.5f,
-                brand = "Natasha Denona",
-                productName = "Bronze Eyeshadow Palette",
-                shadeName = "Suntan & Silk Foil",
-                shadeHex = "#B07549",
-                retailPrice = 69.0,
-                affiliateUrl = "https://natashadenona.com/products/bronze-eyeshadow-palette",
-                muaApproved = true,
-                techniqueNote = "Press metallic foil onto the center lid with a fingertip for maximum molten pigment."
-            )
-        )
-    }
-
-    val displayedProducts = remember(savedProducts, defaultStaples) {
-        val seenKeys = mutableSetOf<String>()
-        val merged = mutableListOf<ProductTag>()
-        (savedProducts + defaultStaples).forEach { tag ->
-            val key = "${tag.brand.lowercase()}|${tag.productName.lowercase()}|${tag.shadeName.lowercase()}"
-            if (seenKeys.add(key)) {
-                merged.add(tag)
-            }
-        }
-        merged
-    }
-
-    val userSavedKeys = remember(savedProducts) {
-        savedProducts.map { "${it.brand.lowercase()}|${it.productName.lowercase()}|${it.shadeName.lowercase()}" }.toSet()
-    }
-
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -348,7 +311,11 @@ fun VanityTabContent(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "${displayedProducts.size} Saved Beauty Products • Tap any item to open",
+                            text = if (savedProducts.isEmpty()) {
+                                "Save tagged products from any look"
+                            } else {
+                                "${savedProducts.size} Saved Beauty Products • Tap any item to open"
+                            },
                             color = TextSecondary,
                             fontSize = 12.sp
                         )
@@ -357,75 +324,104 @@ fun VanityTabContent(
             }
         }
 
-        item {
-            Text(
-                text = "SAVED BEAUTY PRODUCTS",
-                color = ChampagneGold,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp
-            )
-        }
-
-        items(displayedProducts, key = { "${it.id}_${it.brand}_${it.productName}" }) { product ->
-            val swatchColor = remember(product.shadeHex) {
-                try {
-                    Color(android.graphics.Color.parseColor(product.shadeHex))
-                } catch (_: Exception) {
-                    ChampagneGold
-                }
-            }
-            val prodKey = "${product.brand.lowercase()}|${product.productName.lowercase()}|${product.shadeName.lowercase()}"
-            val isRemovable = userSavedKeys.contains(prodKey)
-
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = SurfaceLow),
-                border = BorderStroke(1.dp, BorderSubtle),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onProductClicked(product) }
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
+        if (savedProducts.isEmpty()) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = SurfaceLow),
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Box(
+                    Column(
                         modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(swatchColor)
-                            .border(2.dp, ChampagneGold, CircleShape)
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
+                            .fillMaxWidth()
+                            .padding(28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
                         Text(
-                            text = "${product.brand} • ${product.productName}",
+                            text = "No Products Saved Yet",
                             color = TextPrimary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Shade: ${product.shadeName} • $${product.retailPrice.toInt()}",
-                            color = TextSecondary,
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Open Product Page",
-                            color = ChampagneGold,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
+                            text = "Tap any glowing product tag on a look and choose 'Save Shade to My Vanity Shelf' to keep your favorite products here.",
+                            color = TextMuted,
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center,
+                            lineHeight = 18.sp
                         )
                     }
-                    if (isRemovable) {
+                }
+            }
+        } else {
+            item {
+                Text(
+                    text = "SAVED BEAUTY PRODUCTS",
+                    color = ChampagneGold,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp
+                )
+            }
+
+            items(savedProducts, key = { "${it.id}_${it.brand}_${it.productName}" }) { product ->
+                val swatchColor = remember(product.shadeHex) {
+                    try {
+                        Color(android.graphics.Color.parseColor(product.shadeHex))
+                    } catch (_: Exception) {
+                        ChampagneGold
+                    }
+                }
+
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = SurfaceLow),
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onProductClicked(product) }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(swatchColor)
+                                .border(2.dp, ChampagneGold, CircleShape)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${product.brand} • ${product.productName}",
+                                color = TextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Shade: ${product.shadeName} • $${product.retailPrice.toInt()}",
+                                color = TextSecondary,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Open Product Page",
+                                color = ChampagneGold,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                         IconButton(
                             onClick = { onRemoveProduct(product) },
                             modifier = Modifier.size(32.dp)
@@ -447,9 +443,13 @@ fun VanityTabContent(
 @Composable
 fun InboxTabContent(
     threads: List<ChatThread>,
+    availableCreators: List<Pair<String, String>> = emptyList(),
     onSelectThread: (ChatThread) -> Unit,
+    onStartConversation: (targetHandle: String, targetName: String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
+    var showNewMessageDialog by remember { mutableStateOf(false) }
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -462,18 +462,88 @@ fun InboxTabContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "DIRECT MESSAGES & CONSULTATIONS",
-                    color = ChampagneGold,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp
-                )
-                Text(
-                    text = "${threads.size} Conversations",
-                    color = TextMuted,
-                    fontSize = 11.sp
-                )
+                Column {
+                    Text(
+                        text = "DIRECT MESSAGES",
+                        color = ChampagneGold,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp
+                    )
+                    Text(
+                        text = "${threads.size} Conversations",
+                        color = TextMuted,
+                        fontSize = 11.sp
+                    )
+                }
+                if (availableCreators.isNotEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(9999.dp),
+                        color = ChampagneGold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(9999.dp))
+                            .clickable { showNewMessageDialog = true }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = "New Message",
+                                tint = Color.White,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Message",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (threads.isEmpty()) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = SurfaceLow),
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MailOutline,
+                            contentDescription = null,
+                            tint = ChampagneGold,
+                            modifier = Modifier.size(32.dp)
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "No Messages Yet",
+                            color = TextPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Tap any creator's profile or use '+ Message' above to start a real-time direct conversation.",
+                            color = TextMuted,
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center,
+                            lineHeight = 18.sp
+                        )
+                    }
+                }
             }
         }
 
@@ -558,6 +628,71 @@ fun InboxTabContent(
             }
         }
     }
+
+    if (showNewMessageDialog) {
+        AlertDialog(
+            onDismissRequest = { showNewMessageDialog = false },
+            containerColor = SurfaceLow,
+            title = {
+                Text("New Message", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            },
+            text = {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(availableCreators, key = { it.first }) { (creatorHandle, creatorName) ->
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = NeutralAlabaster,
+                            border = BorderStroke(1.dp, BorderSubtle),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    showNewMessageDialog = false
+                                    onStartConversation(creatorHandle, creatorName)
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(SurfaceMid)
+                                        .border(1.dp, ChampagneGold, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = creatorHandle.take(2).uppercase(),
+                                        color = ChampagneGold,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column {
+                                    Text(creatorHandle, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                    if (creatorName.isNotBlank() && !creatorName.equals(creatorHandle, ignoreCase = true)) {
+                                        Text(creatorName, color = TextMuted, fontSize = 11.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showNewMessageDialog = false }) {
+                    Text("Close", color = TextMuted)
+                }
+            }
+        )
+    }
 }
 
 private enum class ProfileGridTab { POSTS, SAVED }
@@ -567,6 +702,8 @@ fun ProfileTabContent(
     name: String,
     handle: String,
     email: String = "",
+    bio: String = "",
+    avatarUrl: String = "",
     isMUA: Boolean,
     userPosts: List<LookPost>,
     savedPosts: List<LookPost> = emptyList(),
@@ -574,8 +711,12 @@ fun ProfileTabContent(
     followingCount: Int = 0,
     likesCount: Int = 0,
     followedHandles: Set<String> = emptySet(),
+    blockedHandles: Set<String> = emptySet(),
     onCheckUsernameAvailable: suspend (candidateUsername: String) -> Pair<Boolean, String?> = { true to null },
-    onUpdateProfileName: suspend (newDisplayName: String, newUsername: String) -> Pair<Boolean, String?> = { _, _ -> true to null },
+    onUpdateProfileName: suspend (newDisplayName: String, newUsername: String, newBio: String, newIsMUA: Boolean) -> Pair<Boolean, String?> = { _, _, _, _ -> true to null },
+    onUploadAvatar: (localUriString: String) -> Unit = {},
+    onUnblockUser: (handle: String) -> Unit = {},
+    onDeleteAccount: () -> Unit = {},
     onEditPost: (postId: String, newTitle: String, newCaption: String, newLocation: String, newTags: List<ProductTag>) -> Unit,
     onDeletePost: (postId: String) -> Unit,
     onTagClicked: (ProductTag) -> Unit = {},
@@ -585,17 +726,30 @@ fun ProfileTabContent(
     onCommentsClicked: (LookPost) -> Unit = {},
     onFollowToggle: (targetHandle: String, willFollow: Boolean) -> Unit = { _, _ -> },
     onCreatorClicked: (creatorHandle: String) -> Unit = {},
+    onReportPost: (LookPost) -> Unit = {},
+    onBlockUser: (targetHandle: String) -> Unit = {},
     onOpenPostCreator: () -> Unit = {},
     onSignOut: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     var editingPost by remember { mutableStateOf<LookPost?>(null) }
     var deletingPost by remember { mutableStateOf<LookPost?>(null) }
     var isEditingName by remember { mutableStateOf(false) }
+    var showBlockedUsersDialog by remember { mutableStateOf(false) }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
     var activeGridTab by remember { mutableStateOf(ProfileGridTab.POSTS) }
     var viewingSavedPostId by remember { mutableStateOf<String?>(null) }
     val cleanHandle = remember(handle) { handle.trim().removePrefix("@") }
     val myHandleLower = remember(cleanHandle) { cleanHandle.lowercase() }
+
+    val avatarPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            onUploadAvatar(uri.toString())
+        }
+    }
 
     val viewingSavedPost = remember(savedPosts, viewingSavedPostId) {
         viewingSavedPostId?.let { id -> savedPosts.firstOrNull { it.id == id } }
@@ -669,6 +823,11 @@ fun ProfileTabContent(
                     onCreatorClicked = {
                         viewingSavedPostId = null
                         onCreatorClicked(authorClean)
+                    },
+                    onReportPost = { onReportPost(viewingSavedPost) },
+                    onBlockUser = {
+                        viewingSavedPostId = null
+                        onBlockUser(authorClean)
                     }
                 )
                 Spacer(modifier = Modifier.height(16.dp))
@@ -694,28 +853,71 @@ fun ProfileTabContent(
             .padding(top = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Monogram Avatar displaying member's exact initials
+        // Uploadable Profile Avatar (Photo or Initials)
         item {
             Box(
                 modifier = Modifier
-                    .size(88.dp)
-                    .clip(CircleShape)
-                    .background(SurfaceMid)
-                    .border(2.dp, ChampagneGold, CircleShape),
+                    .size(92.dp)
+                    .clickable {
+                        avatarPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = initials,
-                    color = ChampagneGold,
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 2.sp
-                )
+                Box(
+                    modifier = Modifier
+                        .size(88.dp)
+                        .clip(CircleShape)
+                        .background(SurfaceMid)
+                        .border(2.dp, ChampagneGold, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (avatarUrl.isNotBlank() && !avatarUrl.endsWith("app-icon.png")) {
+                        val avatarModel = remember(avatarUrl) {
+                            resolveLookImageData(avatarUrl, R.drawable.app_logo)
+                        }
+                        AsyncImage(
+                            model = ImageRequest.Builder(context)
+                                .data(avatarModel)
+                                .crossfade(true)
+                                .error(R.drawable.app_logo)
+                                .build(),
+                            contentDescription = "Profile Photo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Text(
+                            text = initials,
+                            color = ChampagneGold,
+                            fontSize = 28.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 2.sp
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(ChampagneGold)
+                        .border(2.dp, NeutralAlabaster, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CameraAlt,
+                        contentDescription = "Change Profile Photo",
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
             }
             Spacer(modifier = Modifier.height(14.dp))
         }
 
-        // Name & Handle
+        // Name, Handle & Bio
         item {
             Column(
                 modifier = Modifier.padding(horizontal = 18.dp),
@@ -734,8 +936,19 @@ fun ProfileTabContent(
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold
                 )
+                if (bio.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = bio,
+                        color = TextSecondary,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    )
+                }
                 if (email.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(3.dp))
                     Text(
                         text = email,
                         color = TextMuted,
@@ -771,7 +984,7 @@ fun ProfileTabContent(
                         }
                     }
 
-                    // Edit Name / Username Button
+                    // Edit Profile Button (Name, Username, Bio, Role)
                     Surface(
                         shape = RoundedCornerShape(9999.dp),
                         color = SurfaceLow,
@@ -787,12 +1000,12 @@ fun ProfileTabContent(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Edit,
-                                contentDescription = "Edit Name",
+                                contentDescription = "Edit Profile",
                                 tint = TextSecondary,
                                 modifier = Modifier.size(13.dp)
                             )
                             Text(
-                                text = "Edit Name",
+                                text = "Edit Profile",
                                 color = TextPrimary,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -1035,9 +1248,24 @@ fun ProfileTabContent(
             }
         }
 
-        // Sign Out Button
+        // Account & Privacy Controls (Blocked Users, Sign Out, Delete Account)
         item {
             Spacer(modifier = Modifier.height(22.dp))
+            if (blockedHandles.isNotEmpty()) {
+                OutlinedButton(
+                    onClick = { showBlockedUsersDialog = true },
+                    shape = RoundedCornerShape(9999.dp),
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    colors = ButtonDefaults.outlinedButtonColors(containerColor = SurfaceLow),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp)
+                        .height(44.dp)
+                ) {
+                    Text(text = "Blocked Users (${blockedHandles.size})", color = TextSecondary, fontSize = 13.sp)
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+            }
             OutlinedButton(
                 onClick = onSignOut,
                 shape = RoundedCornerShape(9999.dp),
@@ -1050,23 +1278,90 @@ fun ProfileTabContent(
             ) {
                 Text(text = "Sign Out of BeMe", color = TextMuted, fontSize = 13.sp)
             }
-            Spacer(modifier = Modifier.height(28.dp))
+            Spacer(modifier = Modifier.height(8.dp))
+            TextButton(onClick = { showDeleteAccountDialog = true }) {
+                Text(text = "Delete Account", color = Color(0xFFD32F2F), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            }
+            Spacer(modifier = Modifier.height(24.dp))
         }
     }
 
-    // ─── EDIT NAME & USERNAME DIALOG (WITH AVAILABILITY CHECK) ──────────────
+    // ─── EDIT PROFILE DIALOG (USERNAME, DISPLAY NAME, BIO, ROLE) ────────────
     if (isEditingName) {
         EditProfileNameDialog(
             currentDisplayName = name,
             currentUsername = cleanHandle,
+            currentBio = bio,
+            currentIsMUA = isMUA,
             onDismiss = { isEditingName = false },
             onCheckAvailable = onCheckUsernameAvailable,
-            onSave = { newDisplayName, newUsername ->
-                val result = onUpdateProfileName(newDisplayName, newUsername)
+            onSave = { newDisplayName, newUsername, newBio, newIsMUA ->
+                val result = onUpdateProfileName(newDisplayName, newUsername, newBio, newIsMUA)
                 if (result.first) {
                     isEditingName = false
                 }
                 result
+            }
+        )
+    }
+
+    if (showBlockedUsersDialog) {
+        AlertDialog(
+            onDismissRequest = { showBlockedUsersDialog = false },
+            containerColor = SurfaceLow,
+            title = { Text("Blocked Users", color = TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    blockedHandles.sorted().forEach { blocked ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(blocked, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            TextButton(onClick = { onUnblockUser(blocked) }) {
+                                Text("Unblock", color = ChampagneGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showBlockedUsersDialog = false }) {
+                    Text("Done", color = TextMuted)
+                }
+            }
+        )
+    }
+
+    if (showDeleteAccountDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteAccountDialog = false },
+            containerColor = SurfaceLow,
+            title = { Text("Delete Account?", color = TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    text = "This permanently deletes your BeMe account, profile, posts, saved items, and likes. This action cannot be undone.",
+                    color = TextSecondary,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteAccountDialog = false
+                        onDeleteAccount()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F))
+                ) {
+                    Text("Delete Permanently", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteAccountDialog = false }) {
+                    Text("Cancel", color = TextMuted)
+                }
             }
         )
     }
@@ -1546,13 +1841,17 @@ private fun EditPostDialog(
 private fun EditProfileNameDialog(
     currentDisplayName: String,
     currentUsername: String,
+    currentBio: String = "",
+    currentIsMUA: Boolean = false,
     onDismiss: () -> Unit,
     onCheckAvailable: suspend (candidateUsername: String) -> Pair<Boolean, String?>,
-    onSave: suspend (newDisplayName: String, newUsername: String) -> Pair<Boolean, String?>
+    onSave: suspend (newDisplayName: String, newUsername: String, newBio: String, newIsMUA: Boolean) -> Pair<Boolean, String?>
 ) {
     val scope = rememberCoroutineScope()
     var displayName by remember { mutableStateOf(currentDisplayName) }
     var username by remember { mutableStateOf(currentUsername.removePrefix("@")) }
+    var bio by remember { mutableStateOf(currentBio) }
+    var isMUA by remember { mutableStateOf(currentIsMUA) }
     var isChecking by remember { mutableStateOf(false) }
     var isSaving by remember { mutableStateOf(false) }
     var isAvailable by remember { mutableStateOf(true) }
@@ -1580,7 +1879,7 @@ private fun EditProfileNameDialog(
         containerColor = SurfaceLow,
         title = {
             Text(
-                text = "Edit Name",
+                text = "Edit Profile",
                 color = TextPrimary,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold
@@ -1588,7 +1887,9 @@ private fun EditProfileNameDialog(
         },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 OutlinedTextField(
@@ -1657,6 +1958,50 @@ private fun EditProfileNameDialog(
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                OutlinedTextField(
+                    value = bio,
+                    onValueChange = { if (it.length <= 160) bio = it },
+                    minLines = 2,
+                    maxLines = 3,
+                    label = { Text("Bio", color = TextMuted) },
+                    placeholder = { Text("Share your style or artistry specialty...", color = TextMuted.copy(alpha = 0.6f)) },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary,
+                        focusedBorderColor = ChampagneGold,
+                        unfocusedBorderColor = BorderSubtle,
+                        focusedContainerColor = NeutralAlabaster,
+                        unfocusedContainerColor = NeutralAlabaster
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                // Profile Role Switcher (Beauty Lover vs Makeup Artist Pro)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(NeutralAlabaster)
+                        .border(1.dp, BorderSubtle, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Makeup Artist Pro", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Show MUA badge on your profile & posts", color = TextMuted, fontSize = 11.sp)
+                    }
+                    Switch(
+                        checked = isMUA,
+                        onCheckedChange = { isMUA = it },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = ChampagneGold
+                        )
+                    )
+                }
             }
         },
         confirmButton = {
@@ -1667,10 +2012,10 @@ private fun EditProfileNameDialog(
                         isSaving = true
                         val cleanUser = username.trim().removePrefix("@")
                         val cleanDisplay = displayName.trim().ifBlank { cleanUser }
-                        val (ok, err) = onSave(cleanDisplay, cleanUser)
+                        val (ok, err) = onSave(cleanDisplay, cleanUser, bio.trim(), isMUA)
                         if (!ok) {
                             isAvailable = false
-                            statusMessage = err ?: "Could not save username"
+                            statusMessage = err ?: "Could not save profile"
                         }
                         isSaving = false
                     }
@@ -1705,6 +2050,8 @@ private fun EditProfileNameDialog(
 fun CreatorProfileContent(
     creatorHandle: String,
     creatorName: String,
+    creatorAvatarUrl: String = "",
+    creatorBio: String = "",
     isVerifiedMUA: Boolean,
     creatorPosts: List<LookPost>,
     followersCount: Int,
@@ -1712,6 +2059,9 @@ fun CreatorProfileContent(
     isFollowing: Boolean,
     isOwnProfile: Boolean,
     onFollowToggle: () -> Unit,
+    onMessageCreator: () -> Unit = {},
+    onReportUser: () -> Unit = {},
+    onBlockUser: () -> Unit = {},
     onTagClicked: (ProductTag) -> Unit,
     onViewAllTags: (LookPost) -> Unit,
     onLikeClicked: (LookPost) -> Unit,
@@ -1719,6 +2069,7 @@ fun CreatorProfileContent(
     onCommentsClicked: (LookPost) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     var selectedPostId by remember(creatorHandle) { mutableStateOf<String?>(null) }
     val selectedPost = remember(creatorPosts, selectedPostId) {
         selectedPostId?.let { id -> creatorPosts.firstOrNull { it.id == id } }
@@ -1798,13 +2149,29 @@ fun CreatorProfileContent(
                         .border(2.dp, ChampagneGold, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = initials,
-                        color = ChampagneGold,
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 2.sp
-                    )
+                    if (creatorAvatarUrl.isNotBlank() && !creatorAvatarUrl.endsWith("app-icon.png")) {
+                        val avatarModel = remember(creatorAvatarUrl) {
+                            resolveLookImageData(creatorAvatarUrl, R.drawable.app_logo)
+                        }
+                        AsyncImage(
+                            model = ImageRequest.Builder(context)
+                                .data(avatarModel)
+                                .crossfade(true)
+                                .error(R.drawable.app_logo)
+                                .build(),
+                            contentDescription = cleanHandle,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Text(
+                            text = initials,
+                            color = ChampagneGold,
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 2.sp
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.height(12.dp))
             }
@@ -1832,6 +2199,17 @@ fun CreatorProfileContent(
                             text = creatorName,
                             color = TextSecondary,
                             fontSize = 13.sp
+                        )
+                    }
+                    if (creatorBio.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = creatorBio,
+                            color = TextSecondary,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp)
                         )
                     }
                 }
@@ -1890,26 +2268,68 @@ fun CreatorProfileContent(
 
             if (!isOwnProfile) {
                 item {
-                    Button(
-                        onClick = onFollowToggle,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isFollowing) SurfaceMid else ChampagneGold
-                        ),
-                        border = if (isFollowing) BorderStroke(1.dp, BorderSubtle) else null,
-                        shape = RoundedCornerShape(9999.dp),
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 18.dp)
-                            .height(46.dp)
+                            .padding(horizontal = 18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text(
-                            text = if (isFollowing) "Following" else "Follow",
-                            color = if (isFollowing) TextPrimary else Color.White,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Button(
+                            onClick = onFollowToggle,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (isFollowing) SurfaceMid else ChampagneGold
+                            ),
+                            border = if (isFollowing) BorderStroke(1.dp, BorderSubtle) else null,
+                            shape = RoundedCornerShape(9999.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp)
+                        ) {
+                            Text(
+                                text = if (isFollowing) "Following" else "Follow",
+                                color = if (isFollowing) TextPrimary else Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = onMessageCreator,
+                            shape = RoundedCornerShape(9999.dp),
+                            border = BorderStroke(1.dp, ChampagneGold),
+                            colors = ButtonDefaults.outlinedButtonColors(containerColor = SurfaceLow),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.MailOutline,
+                                contentDescription = "Message",
+                                tint = ChampagneGold,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Message",
+                                color = ChampagneGold,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
-                    Spacer(modifier = Modifier.height(18.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp, bottom = 10.dp),
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        TextButton(onClick = onReportUser) {
+                            Text("Report", color = TextMuted, fontSize = 11.sp)
+                        }
+                        TextButton(onClick = onBlockUser) {
+                            Text("Block $cleanHandle", color = Color(0xFFD32F2F), fontSize = 11.sp)
+                        }
+                    }
                 }
             }
 

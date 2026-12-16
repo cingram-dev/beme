@@ -46,6 +46,8 @@ fun EditorialFeedList(
     followedHandles: Set<String> = emptySet(),
     onFollowToggle: (targetHandle: String, willFollow: Boolean) -> Unit = { _, _ -> },
     onCreatorClicked: (creatorHandle: String) -> Unit = {},
+    onReportPost: (LookPost) -> Unit = {},
+    onBlockUser: (targetHandle: String) -> Unit = {},
     emptyStateTitle: String? = null,
     emptyStateMessage: String? = null,
     emptyStateActionLabel: String? = null,
@@ -172,7 +174,9 @@ fun EditorialFeedList(
                                 showFollowButton = !isOwnPost && authorClean.isNotBlank(),
                                 isFollowing = isFollowing,
                                 onFollowToggle = { onFollowToggle(authorClean, !isFollowing) },
-                                onCreatorClicked = { onCreatorClicked(authorClean) }
+                                onCreatorClicked = { onCreatorClicked(authorClean) },
+                                onReportPost = { onReportPost(item.post) },
+                                onBlockUser = { onBlockUser(authorClean) }
                             )
                         }
                         is FeedItem.Ad -> {

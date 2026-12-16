@@ -12,6 +12,7 @@ data class LookComment(
     val isVerifiedMUA: Boolean = false,
     val content: String,
     val timestamp: String,
+    val timestampMs: Long = 0L,
     val likesCount: Int = 0,
     val isLikedByMe: Boolean = false
 )

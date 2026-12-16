@@ -38,10 +38,12 @@ class UserSessionManager(context: Context) {
         private const val KEY_IS_MUA = "key_is_mua"
         private const val KEY_USER_NAME = "key_user_name"
         private const val KEY_USER_EMAIL = "key_user_email"
+        private const val KEY_USER_BIO = "key_user_bio"
+        private const val KEY_USER_AVATAR_URL = "key_user_avatar_url"
         private const val KEY_TUTORIAL_COMPLETED = "key_tutorial_completed"
     }
 
-    val userId: String
+    var userId: String
         get() {
             val existing = prefs.getString(KEY_USER_ID, null)
             if (!existing.isNullOrBlank()) return existing
@@ -49,6 +51,19 @@ class UserSessionManager(context: Context) {
             prefs.edit().putString(KEY_USER_ID, generated).apply()
             return generated
         }
+        set(value) {
+            if (value.isNotBlank()) {
+                prefs.edit().putString(KEY_USER_ID, value).apply()
+            }
+        }
+
+    var userBio: String
+        get() = prefs.getString(KEY_USER_BIO, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_USER_BIO, value).apply()
+
+    var userAvatarUrl: String
+        get() = prefs.getString(KEY_USER_AVATAR_URL, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_USER_AVATAR_URL, value).apply()
 
     var isLoggedIn: Boolean
         get() = prefs.getBoolean(KEY_IS_LOGGED_IN, false)
@@ -114,6 +129,8 @@ class UserSessionManager(context: Context) {
             .putBoolean(KEY_IS_MUA, false)
             .putString(KEY_USER_NAME, "")
             .putString(KEY_USER_EMAIL, "")
+            .putString(KEY_USER_BIO, "")
+            .putString(KEY_USER_AVATAR_URL, "")
             .apply()
     }
 }

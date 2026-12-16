@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BeMe — Curated Beauty & Interactive Product Discovery</title>
+  <meta name="description" content="Discover beauty looks, tap exact makeup products pinned directly on photos, follow your favorite creators, and curate your personal Vanity Shelf." />
+  <style>
+    :root {
+      --bg: #F9F6F0;
+      --surface: #FFFFFF;
+      --surface-mid: #F1ECE2;
+      --gold: #B5935A;
+      --text: #1C1917;
+      --muted: #6B6258;
+      --border: #E6DDD0;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    .container { max-width: 980px; margin: 0 auto; padding: 24px 20px; }
+    header {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 12px 0 28px; border-bottom: 1px solid var(--border);
+    }
+    .brand { font-size: 28px; font-weight: 800; color: var(--gold); letter-spacing: 1px; text-decoration: none; }
+    nav a { color: var(--muted); text-decoration: none; margin-left: 20px; font-size: 14px; font-weight: 600; }
+    nav a:hover { color: var(--gold); }
+    .hero { text-align: center; padding: 64px 12px 48px; }
+    .pill {
+      display: inline-block; padding: 6px 14px; border-radius: 999px;
+      background: rgba(181, 147, 90, 0.12); border: 1px solid rgba(181, 147, 90, 0.45);
+      color: var(--gold); font-size: 11px; font-weight: 700; letter-spacing: 1.6px; margin-bottom: 18px;
+    }
+    h1 { font-size: clamp(32px, 5vw, 48px); line-height: 1.15; margin-bottom: 16px; }
+    .lead { max-width: 620px; margin: 0 auto 30px; color: var(--muted); font-size: 17px; }
+    .cta-row { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
+    .btn {
+      display: inline-block; padding: 14px 26px; border-radius: 999px; font-weight: 700;
+      text-decoration: none; font-size: 15px; transition: opacity .15s;
+    }
+    .btn-primary { background: var(--gold); color: #FFF; }
+    .btn-outline { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
+    .btn:hover { opacity: 0.9; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 18px; margin: 44px 0; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 24px;
+    }
+    .card h3 { font-size: 17px; margin-bottom: 8px; }
+    .card p { font-size: 14px; color: var(--muted); }
+    footer {
+      margin-top: 56px; padding: 28px 0; border-top: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+      font-size: 13px; color: var(--muted);
+    }
+    footer a { color: var(--gold); text-decoration: none; margin-left: 16px; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <a class="brand" href="/">BeMe</a>
+      <nav>
+        <a href="/privacy">Privacy Policy</a>
+        <a href="/terms">Terms of Service</a>
+      </nav>
+    </header>
+
+    <section class="hero" id="download">
+      <div class="pill">✦ BEAUTY COMMUNITY & PRODUCT DISCOVERY</div>
+      <h1>See the Look.<br/>Tap Every Product Behind It.</h1>
+      <p class="lead">
+        BeMe connects beauty lovers and makeup artists in one curated community. Pin exact shades right onto your looks, explore inspiring creators, and save your favorite products to your personal Vanity Shelf.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="/play">Get BeMe on Android</a>
+        <a class="btn btn-outline" href="/ios">iOS Coming Soon</a>
+      </div>
+    </section>
+
+    <section class="grid">
+      <div class="card">
+        <h3>Interactive Product Pins</h3>
+        <p>Tag exact brands, shades, prices, and direct retailer links right on any look so your community can shop the exact routine.</p>
+      </div>
+      <div class="card">
+        <h3>For You &amp; Following Feeds</h3>
+        <p>Discover trending looks across the global community or switch to your Following feed for real-time updates from favorite creators.</p>
+      </div>
+      <div class="card">
+        <h3>My Vanity Shelf</h3>
+        <p>Save products from any look into your personal Vanity Shelf and bookmark favorite posts directly to your Profile.</p>
+      </div>
+      <div class="card">
+        <h3>Direct Messaging</h3>
+        <p>Connect directly with makeup artists and beauty lovers for shade questions, artistry tips, and consultations.</p>
+      </div>
+    </section>
+
+    <footer>
+      <span>© 2026 BeMe. All rights reserved.</span>
+      <div>
+        <a href="/privacy">Privacy Policy</a>
+        <a href="/terms">Terms of Service</a>
+        <a href="mailto:support@beme.beauty">Contact Support</a>
+      </div>
+    </footer>
+  </div>
+</body>
+</html>
