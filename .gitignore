@@ -15,3 +15,9 @@ captures/
 .cxx/
 *.hprof
 *.log
+
+# Release signing secrets (never commit)
+*.jks
+*.keystore
+keystore.properties
+local.properties
