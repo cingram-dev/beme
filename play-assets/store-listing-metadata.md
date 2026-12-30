@@ -1,40 +1,37 @@
 # BeMe (Beautiful Me) — Google Play Store Listing
 
 ## App Details
-- **App Title**: BeMe: Makeup Artist & Products
-- **Short Description**: Showcase makeup looks in a visual feed with exact product links & shades.
-- **Category**: Beauty / Shopping / Social
-- **Content Rating**: Everyone (PEGI 3)
-- **Contains Ads**: Yes (Disclosed: Inline native sponsored brand drops and beauty ads)
+- **App Title (30 chars max)**: `BeMe: Beauty Looks & Tags`
+- **Short Description (75/80 chars)**: `Share makeup looks, pin exact beauty products & save shades to your Vanity.`
+- **Package Name**: `com.ingram.beme`
+- **Category**: Beauty / Social
+- **Content Rating**: Teen / Everyone
+- **Contains Ads**: Yes (AdMob)
+- **Privacy Policy**: https://beme-782f8.web.app/privacy
+- **Terms of Service**: https://beme-782f8.web.app/terms
 
 ## Full Description
-**BeMe (Beautiful Me) is where makeup artistry meets instant haute commerce.**
 
-Designed exclusively for professional makeup artists, beauty educators, and cosmetics tastemakers, BeMe transforms your editorial beauty portfolio into an interactive, shoppable lookbook.
+BeMe (Beautiful Me) is a visual beauty community where every makeup look is interactive. Share your looks, pin the exact products directly on your photo, and discover the shades creators actually used—without digging through comments.
 
-### ✨ KEY FEATURES:
+WHY BEAUTY LOVERS & ARTISTS USE BEME:
 
-💄 **EDITORIAL BEAUTY LOOKBOOK & FEED**
-Upload high-resolution photography and video reels of your client transformations, bridal beauty, red carpet glam, and creative editorial shoots. Experience an distraction-free luxury aesthetic designed for the beauty industry.
+• INTERACTIVE PRODUCT PINS ON EVERY PHOTO
+Tap anywhere on a look to reveal the exact brand, product name, shade swatch, price, and direct product link. Posting your own look? Drag and drop product pins right onto your photo in seconds.
 
-📍 **INTERACTIVE PHOTO PRODUCT PINS**
-Never answer "What lipstick is that?" in endless comments again. Touch anywhere on the face to drop a luminous product pin directly onto the cheekbones, eyelids, or lips. 
+• UNIVERSAL FEED & FOLLOWING
+Browse looks from the community in For You or switch to Following to keep up with your favorite creators and makeup artists. Pinch to zoom on any photo to see every detail up close.
 
-🎨 **SHADE SWATCHES & APPLICATION NOTES**
-Link products from a verified database of 50,000+ luxury cosmetics brands (Charlotte Tilbury, Rare Beauty, Fenty, Dior, Pat McGrath, Natasha Denona, and more). Specify exact shade names, finish swatches, and professional blending techniques.
+• MY VANITY SHELF & SAVED LOOKS
+Save individual products straight to your personal Vanity Shelf and open product pages whenever you're ready to shop. Bookmark full looks to your profile's Saved tab for easy inspiration later.
 
-🛍️ **CONNECT PRODUCT LINKS**
-Share direct product links so followers and clients can easily find and purchase the exact items used.
+• EXPLORE GALLERY
+Discover trending looks in a clean visual gallery. Search by look, brand, or creator and open any post with a single tap.
 
-💼 **PRO MUA PORTFOLIO & CLIENT BOOKINGS**
-Build your verified artist profile. Display your master credentials, showcase your "Holy Grail Pro Kit" shelf, and allow prospective bridal and event clients to contact and book you directly.
+• CREATOR PROFILES & DIRECT MESSAGING
+Customize your profile with a photo, bio, and Makeup Artist Pro badge. Follow creators, comment on looks, and chat directly through real-time in-app messaging.
 
-🔍 **ONE-TAP SHOP THE LOOK FOR BEAUTY LOVERS**
-Browse curated looks by celebrity MUAs. Tap any face to reveal the entire cosmetic routine, compare shades for your skin tone, and purchase directly from authorized retailers.
+• PRIVACY & SAFETY BUILT IN
+Sign in securely with Email or Google, manage your account anytime, report or block unwanted content, and delete your account and data directly inside the app.
 
----
-
-### Data Safety & Privacy
-- **Encrypted in Transit**: All network requests secured with TLS 1.3.
-- **Privacy Policy**: https://beme-782f8.web.app/privacy
-- **Support**: support@beme.app
+Download BeMe free today and tag every shade in one tap.
